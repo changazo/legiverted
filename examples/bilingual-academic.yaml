@@ -1,0 +1,7 @@
+ocr:
+  languages: [eng, spa]
+docling:
+  enabled: true
+grobid:
+  enabled: true
+  url: http://localhost:8070

@@ -1,0 +1,10 @@
+services:
+  grobid:
+    image: grobid/grobid:0.9.0
+    ports:
+      - "127.0.0.1:8070:8070"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 8G

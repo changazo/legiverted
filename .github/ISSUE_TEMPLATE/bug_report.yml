@@ -1,0 +1,35 @@
+name: Extraction bug
+about: Report an incorrect or failed PDF extraction
+body:
+  - type: markdown
+    attributes:
+      value: Do not attach confidential or copyrighted PDFs without redistribution permission.
+  - type: input
+    id: version
+    attributes:
+      label: Legiverted version or Git commit
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and QA output
+    validations:
+      required: true
+  - type: textarea
+    id: fixture
+    attributes:
+      label: Public PDF link or synthetic reproduction

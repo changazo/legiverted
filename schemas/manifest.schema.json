@@ -1,0 +1,210 @@
+{
+  "$defs": {
+    "ToolStatus": {
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "executed": {
+          "default": false,
+          "title": "Executed",
+          "type": "boolean"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "required": [
+        "name",
+        "enabled",
+        "available"
+      ],
+      "title": "ToolStatus",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "block_count": {
+      "title": "Block Count",
+      "type": "integer"
+    },
+    "chunk_count": {
+      "title": "Chunk Count",
+      "type": "integer"
+    },
+    "command": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Command",
+      "type": "array"
+    },
+    "completed_at_utc": {
+      "format": "date-time",
+      "title": "Completed At Utc",
+      "type": "string"
+    },
+    "config": {
+      "additionalProperties": true,
+      "title": "Config",
+      "type": "object"
+    },
+    "document_id": {
+      "title": "Document Id",
+      "type": "string"
+    },
+    "figure_count": {
+      "title": "Figure Count",
+      "type": "integer"
+    },
+    "git_commit": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Git Commit"
+    },
+    "input_sha256": {
+      "title": "Input Sha256",
+      "type": "string"
+    },
+    "output_directory": {
+      "title": "Output Directory",
+      "type": "string"
+    },
+    "page_count": {
+      "title": "Page Count",
+      "type": "integer"
+    },
+    "pipeline_name": {
+      "default": "legiverted",
+      "title": "Pipeline Name",
+      "type": "string"
+    },
+    "pipeline_version": {
+      "title": "Pipeline Version",
+      "type": "string"
+    },
+    "platform": {
+      "title": "Platform",
+      "type": "string"
+    },
+    "primary_corpus": {
+      "title": "Primary Corpus",
+      "type": "string"
+    },
+    "profile": {
+      "title": "Profile",
+      "type": "string"
+    },
+    "python_version": {
+      "title": "Python Version",
+      "type": "string"
+    },
+    "qa_error_count": {
+      "title": "Qa Error Count",
+      "type": "integer"
+    },
+    "qa_warning_count": {
+      "title": "Qa Warning Count",
+      "type": "integer"
+    },
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_file_name": {
+      "title": "Source File Name",
+      "type": "string"
+    },
+    "source_path_at_processing_time": {
+      "title": "Source Path At Processing Time",
+      "type": "string"
+    },
+    "source_pdf": {
+      "title": "Source Pdf",
+      "type": "string"
+    },
+    "started_at_utc": {
+      "format": "date-time",
+      "title": "Started At Utc",
+      "type": "string"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/ToolStatus"
+      },
+      "title": "Tools",
+      "type": "array"
+    }
+  },
+  "required": [
+    "pipeline_version",
+    "document_id",
+    "input_sha256",
+    "source_file_name",
+    "source_path_at_processing_time",
+    "output_directory",
+    "profile",
+    "command",
+    "started_at_utc",
+    "completed_at_utc",
+    "python_version",
+    "platform",
+    "config",
+    "tools",
+    "page_count",
+    "block_count",
+    "chunk_count",
+    "figure_count",
+    "qa_error_count",
+    "qa_warning_count",
+    "primary_corpus",
+    "source_pdf"
+  ],
+  "title": "ProcessingManifest",
+  "type": "object"
+}

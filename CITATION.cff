@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use Legiverted in research, please cite the software using this metadata."
+title: "Legiverted"
+type: software
+version: 0.1.0
+date-released: 2026-07-19
+authors:
+  - family-names: "changazo"
+repository-code: "https://github.com/changazo/legiverted"
+url: "https://github.com/changazo/legiverted"
+license: MIT
+keywords:
+  - PDF processing
+  - research papers
+  - provenance
+  - citations
+  - document extraction
+  - AI agents

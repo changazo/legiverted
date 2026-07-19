@@ -1,0 +1,30 @@
+profile: strict-citation
+render_pages: true
+render_dpi: 240
+extract_embedded_images: true
+write_raw_pages: true
+write_page_markdown: true
+write_blocks: true
+chunk_max_chars: 3800
+ocr:
+  enabled: true
+  mode: auto
+  languages: [eng]
+  min_chars_per_page: 30
+  max_low_text_page_ratio: 0.20
+docling:
+  enabled: true
+  required: false
+grobid:
+  enabled: true
+  required: false
+  url: http://localhost:8070
+normalization:
+  unicode_form: NFC
+  replace_nonbreaking_spaces: true
+  remove_control_characters: true
+  dehyphenate_within_page: false
+qa:
+  fail_on_error: true
+  warn_on_empty_page: true
+  replacement_character_threshold: 1
