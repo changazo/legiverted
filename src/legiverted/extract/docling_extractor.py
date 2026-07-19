@@ -139,9 +139,20 @@ def run_docling(
 
     try:
         status.version = importlib.metadata.version("docling")
-        from docling.document_converter import DocumentConverter
+        from docling.datamodel.base_models import InputFormat
+        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.document_converter import DocumentConverter, PdfFormatOption
 
-        converter = DocumentConverter()
+        pipeline_options = PdfPipelineOptions()
+        # Legiverted conditionally produces an OCR-enriched derivative before this
+        # optional structural pass. Re-running Docling OCR wastes memory on
+        # born-digital PDFs and can exhaust the native parser on Windows.
+        pipeline_options.do_ocr = False
+        converter = DocumentConverter(
+            format_options={
+                InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options),
+            }
+        )
         result = converter.convert(input_pdf)
         document = result.document
         doc_dict = document.export_to_dict()
