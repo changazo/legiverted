@@ -1,0 +1,164 @@
+{
+  "$defs": {
+    "batchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "error_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "page_range": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "type": "array"
+        },
+        "status": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "page_range",
+        "status"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/docling-coverage.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "batch_results": {
+      "items": {
+        "$ref": "#/$defs/batchResult"
+      },
+      "type": "array"
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "configuration": {
+      "type": "object"
+    },
+    "conversion_status": {
+      "enum": [
+        "success",
+        "partial_success",
+        "failure",
+        "exception"
+      ],
+      "type": "string"
+    },
+    "coverage_ratio": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "error": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "missing_pages": {
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "page_coverage_complete": {
+      "type": "boolean"
+    },
+    "pages_seen": {
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "physical_page_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "provenance_item_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "requested_page_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "requested_pages": {
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "requested_range": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "minimum": 0,
+          "type": "integer"
+        }
+      ],
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "2.0"
+    },
+    "unexpected_pages": {
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "version": {
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "physical_page_count",
+    "requested_pages",
+    "requested_range",
+    "requested_page_count",
+    "pages_seen",
+    "missing_pages",
+    "unexpected_pages",
+    "coverage_ratio",
+    "page_coverage_complete",
+    "complete",
+    "provenance_item_count",
+    "conversion_status",
+    "version",
+    "configuration"
+  ],
+  "title": "Docling physical page coverage",
+  "type": "object"
+}

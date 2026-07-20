@@ -6,15 +6,24 @@ write_raw_pages: true
 write_page_markdown: true
 write_blocks: true
 chunk_max_chars: 4500
+record_absolute_paths: false
 ocr:
   enabled: true
   mode: auto
   languages: [eng]
   min_chars_per_page: 30
   max_low_text_page_ratio: 0.20
+  raster_regions: true
+  raster_min_area_ratio: 0.05
+  raster_min_confidence: 60.0
 docling:
   enabled: true
   required: false
+semantic:
+  enabled: true
+  prefer_docling: true
+  exclude_furniture: true
+  minimum_reliable_confidence: 0.65
 grobid:
   enabled: false
   required: false

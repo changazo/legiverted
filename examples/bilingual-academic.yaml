@@ -1,7 +1,18 @@
+record_absolute_paths: false
 ocr:
   languages: [eng, spa]
+  raster_regions: true
+  raster_min_area_ratio: 0.05
+  raster_min_confidence: 35.0
 docling:
   enabled: true
+  required: false
+semantic:
+  enabled: true
+  prefer_docling: true
+  exclude_furniture: true
+  minimum_reliable_confidence: 0.70
 grobid:
   enabled: true
+  required: false
   url: http://localhost:8070

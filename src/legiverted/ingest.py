@@ -28,6 +28,7 @@ def build_runtime_paths(root: Path) -> RuntimePaths:
         corpus=root / "corpus",
         pages=root / "pages",
         pages_raw=root / "pages_raw",
+        pages_semantic=root / "pages_semantic",
         page_images=root / "page_images",
         figures=root / "figures",
         tables=root / "tables",
@@ -36,6 +37,9 @@ def build_runtime_paths(root: Path) -> RuntimePaths:
         extractors=root / "extractors",
         qa=root / "qa",
         visual_overlays=root / "qa" / "visual_overlays",
+        ocr_regions=root / "ocr_regions",
+        canonical_figures=root / "figures" / "canonical",
+        canonical_tables=root / "tables" / "canonical",
         logs=root / "logs",
     )
     for path in paths.model_dump().values():

@@ -1,0 +1,203 @@
+{
+  "$defs": {
+    "bbox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "type": "number"
+        },
+        "x1": {
+          "type": "number"
+        },
+        "y0": {
+          "type": "number"
+        },
+        "y1": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "type": "object"
+    },
+    "printedPageLabel": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bbox"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "source": {
+          "enum": [
+            "detected_header",
+            "detected_footer"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "source",
+        "bbox",
+        "confidence"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/page.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "blocks": {
+      "items": {
+        "$ref": "text-block.schema.json"
+      },
+      "type": "array"
+    },
+    "character_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "embedded_image_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "excluded_furniture_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "extraction_source": {
+      "enum": [
+        "native",
+        "ocr_enriched"
+      ],
+      "type": "string"
+    },
+    "height": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "normalized_text": {
+      "type": "string"
+    },
+    "page_image_path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "page_index": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "page_number": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "pdf_page_label": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "printed_page_label": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/printedPageLabel"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "raw_text": {
+      "type": "string"
+    },
+    "rotation": {
+      "type": "integer"
+    },
+    "semantic_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "semantic_order_confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "semantic_order_source": {
+      "enum": [
+        "docling",
+        "geometric_fallback",
+        "native_single_column",
+        "ocr_region",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "semantic_text": {
+      "type": "string"
+    },
+    "width": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [
+    "page_index",
+    "page_number",
+    "pdf_page_label",
+    "printed_page_label",
+    "width",
+    "height",
+    "rotation",
+    "extraction_source",
+    "raw_text",
+    "normalized_text",
+    "semantic_text",
+    "semantic_order_source",
+    "semantic_order_confidence",
+    "semantic_block_ids",
+    "excluded_furniture_block_ids",
+    "character_count",
+    "blocks",
+    "embedded_image_ids",
+    "page_image_path"
+  ],
+  "title": "Physical page evidence record with semantic reconciliation summary",
+  "type": "object"
+}

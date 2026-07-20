@@ -1,0 +1,143 @@
+{
+  "$defs": {
+    "bboxArray": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "sourceRange": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/chunk.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block_bboxes": {
+      "additionalProperties": {
+        "$ref": "#/$defs/bboxArray"
+      },
+      "type": "object"
+    },
+    "block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "character_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "chunk_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "document_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "ocr_region_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "omitted_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "page_number": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "pdf_page_label": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "printed_page_label": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "semantic_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "semantic_order_confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "semantic_order_sources": {
+      "items": {
+        "enum": [
+          "docling",
+          "geometric_fallback",
+          "native_single_column",
+          "ocr_region"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "source_char_ranges": {
+      "items": {
+        "$ref": "#/$defs/sourceRange"
+      },
+      "type": "array"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "chunk_id",
+    "document_id",
+    "page_number",
+    "pdf_page_label",
+    "printed_page_label",
+    "block_ids",
+    "semantic_block_ids",
+    "block_bboxes",
+    "omitted_block_ids",
+    "ocr_region_ids",
+    "semantic_order_sources",
+    "semantic_order_confidence",
+    "text",
+    "character_count",
+    "source_char_ranges"
+  ],
+  "title": "Page-safe semantic retrieval chunk",
+  "type": "object"
+}

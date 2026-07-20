@@ -1,0 +1,322 @@
+{
+  "$defs": {
+    "doclingCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "complete": {
+          "type": "boolean"
+        },
+        "configuration": {
+          "type": "object"
+        },
+        "coverage_ratio": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "missing_pages": {
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "pages_seen": {
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "requested_pages": {
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "requested_range": {
+          "maxItems": 2,
+          "minItems": 0,
+          "prefixItems": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "type": "array"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "requested_pages",
+        "requested_range",
+        "pages_seen",
+        "missing_pages",
+        "coverage_ratio",
+        "complete",
+        "version",
+        "configuration"
+      ],
+      "type": "object"
+    },
+    "quality": {
+      "additionalProperties": false,
+      "properties": {
+        "citation_ready": {
+          "type": "boolean"
+        },
+        "extraction_complete": {
+          "type": "boolean"
+        },
+        "semantic_order_reliable": {
+          "type": "boolean"
+        },
+        "structurally_valid": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "structurally_valid",
+        "extraction_complete",
+        "semantic_order_reliable",
+        "citation_ready"
+      ],
+      "type": "object"
+    },
+    "toolStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "executed": {
+          "type": "boolean"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "enabled",
+        "available",
+        "executed",
+        "required",
+        "version",
+        "detail"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "canonical_figure_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "canonical_table_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "chunk_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "command": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "completed_at_utc": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "config": {
+      "type": "object"
+    },
+    "docling_coverage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/doclingCoverage"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "document_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "exact_corpus": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "figure_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "git_commit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "input_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "output_directory": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "page_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "pipeline_name": {
+      "const": "legiverted"
+    },
+    "pipeline_version": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "platform": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "primary_corpus": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "profile": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "python_version": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "qa_error_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "qa_warning_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "quality": {
+      "$ref": "#/$defs/quality"
+    },
+    "schema_version": {
+      "const": "2.0"
+    },
+    "semantic_corpus": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "source_file_name": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "source_path_at_processing_time": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source_pdf": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "started_at_utc": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/toolStatus"
+      },
+      "type": "array"
+    },
+    "visual_asset_count": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "pipeline_name",
+    "pipeline_version",
+    "document_id",
+    "input_sha256",
+    "source_file_name",
+    "source_path_at_processing_time",
+    "output_directory",
+    "profile",
+    "command",
+    "started_at_utc",
+    "completed_at_utc",
+    "python_version",
+    "platform",
+    "git_commit",
+    "config",
+    "tools",
+    "page_count",
+    "block_count",
+    "chunk_count",
+    "figure_count",
+    "visual_asset_count",
+    "canonical_figure_count",
+    "canonical_table_count",
+    "qa_error_count",
+    "qa_warning_count",
+    "primary_corpus",
+    "exact_corpus",
+    "semantic_corpus",
+    "source_pdf",
+    "docling_coverage",
+    "quality"
+  ],
+  "title": "Legiverted processing manifest v2",
+  "type": "object"
+}

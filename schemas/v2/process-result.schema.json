@@ -1,0 +1,132 @@
+{
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/process-result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "citation_ready": {
+          "const": true
+        },
+        "ok": {
+          "const": true
+        }
+      }
+    },
+    {
+      "properties": {
+        "citation_ready": {
+          "const": false
+        },
+        "ok": {
+          "const": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "citation_ready": {
+          "type": "null"
+        },
+        "ok": {
+          "const": false
+        }
+      }
+    }
+  ],
+  "properties": {
+    "citation_ready": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "document_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "exit_code": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "extraction_complete": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "manifest": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "output_dir": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "page_count": {
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "primary_corpus": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema_version": {
+      "const": "2.0"
+    },
+    "semantic_order_reliable": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "structurally_valid": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "warning_count": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "ok",
+    "document_id",
+    "output_dir",
+    "manifest",
+    "primary_corpus",
+    "page_count",
+    "warning_count",
+    "structurally_valid",
+    "extraction_complete",
+    "semantic_order_reliable",
+    "citation_ready",
+    "error",
+    "exit_code"
+  ],
+  "title": "Non-interactive process result v2",
+  "type": "object"
+}

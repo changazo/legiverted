@@ -1,0 +1,141 @@
+{
+  "$defs": {
+    "issue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "context": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "object"
+        },
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "page_number": {
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "related_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "severity": {
+          "enum": [
+            "warning",
+            "error"
+          ],
+          "type": "string"
+        },
+        "suggested_remediation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "severity",
+        "code",
+        "message",
+        "page_number",
+        "related_ids",
+        "evidence",
+        "suggested_remediation",
+        "context"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/qa-report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "citation_ready": {
+          "const": true
+        },
+        "ok": {
+          "const": true
+        }
+      }
+    },
+    {
+      "properties": {
+        "citation_ready": {
+          "const": false
+        },
+        "ok": {
+          "const": false
+        }
+      }
+    }
+  ],
+  "properties": {
+    "citation_ready": {
+      "type": "boolean"
+    },
+    "error_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "extraction_complete": {
+      "type": "boolean"
+    },
+    "issues": {
+      "items": {
+        "$ref": "#/$defs/issue"
+      },
+      "type": "array"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "schema_version": {
+      "const": "2.0"
+    },
+    "semantic_order_reliable": {
+      "type": "boolean"
+    },
+    "status": {
+      "enum": [
+        "complete",
+        "degraded",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "structurally_valid": {
+      "type": "boolean"
+    },
+    "warning_count": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "ok",
+    "error_count",
+    "warning_count",
+    "structurally_valid",
+    "extraction_complete",
+    "semantic_order_reliable",
+    "citation_ready",
+    "issues"
+  ],
+  "title": "Legiverted content-quality report v2",
+  "type": "object"
+}

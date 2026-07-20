@@ -45,6 +45,20 @@ def _emit_result(result: ProcessResult, machine_json: bool) -> None:
         console.print(f"Primary corpus: {result.primary_corpus}")
         if result.warning_count:
             console.print(f"Warnings: {result.warning_count}")
+    elif result.error is None and result.output_dir is not None:
+        console.print(
+            f"[bold yellow]Processed with degraded quality[/bold yellow] {result.document_id}"
+        )
+        console.print(f"Output: {result.output_dir}")
+        console.print(f"Primary corpus: {result.primary_corpus}")
+        console.print(
+            "Quality: "
+            f"structural={result.structurally_valid}, "
+            f"complete={result.extraction_complete}, "
+            f"semantic_order={result.semantic_order_reliable}, "
+            f"citation_ready={result.citation_ready}"
+        )
+        console.print(f"Warnings: {result.warning_count}")
     else:
         console.print(f"[bold red]Failed:[/bold red] {result.error}")
 

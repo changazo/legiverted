@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "legiverted"
-version = "0.1.0"
+version = "0.2.0"
 description = "Deterministic, page-grounded processing of research PDFs for humans and AI agents."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -41,10 +41,12 @@ ocr = ["ocrmypdf>=17,<18"]
 
 [dependency-groups]
 dev = [
+  "jsonschema>=4.23,<5",
   "pytest>=8,<10",
   "pytest-cov>=5,<8",
   "ruff>=0.12,<1",
   "mypy>=1.15,<2",
+  "types-jsonschema>=4.23,<5",
   "types-PyYAML>=6,<7",
   "types-requests>=2.32,<3",
 ]
@@ -105,5 +107,10 @@ packages = ["legiverted"]
 warn_unused_ignores = false
 
 [[tool.mypy.overrides]]
-module = ["fitz", "pymupdf", "pypdf.*", "ocrmypdf.*", "docling.*"]
+module = ["fitz", "pymupdf", "pymupdf.*", "pypdf.*", "ocrmypdf.*", "docling.*"]
 ignore_missing_imports = true
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+module = ["numpy", "numpy.*"]
+follow_imports = "skip"

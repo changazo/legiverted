@@ -1,0 +1,223 @@
+{
+  "$defs": {
+    "bbox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "type": "number"
+        },
+        "x1": {
+          "type": "number"
+        },
+        "y0": {
+          "type": "number"
+        },
+        "y1": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "type": "object"
+    },
+    "line": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/bbox"
+        },
+        "spans": {
+          "items": {
+            "$ref": "#/$defs/span"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bbox",
+        "text",
+        "spans"
+      ],
+      "type": "object"
+    },
+    "span": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/bbox"
+        },
+        "color": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "flags": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "font": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "bbox",
+        "font",
+        "size",
+        "flags",
+        "color"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/text-block.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bbox": {
+      "$ref": "#/$defs/bbox"
+    },
+    "block_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "block_index": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "block_type": {
+      "enum": [
+        "text",
+        "image"
+      ],
+      "type": "string"
+    },
+    "docling_element_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "excluded_from_semantic": {
+      "type": "boolean"
+    },
+    "lines": {
+      "items": {
+        "$ref": "#/$defs/line"
+      },
+      "type": "array"
+    },
+    "page_number": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "physical_order_index": {
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "role": {
+      "enum": [
+        "title",
+        "author",
+        "byline",
+        "affiliation",
+        "abstract",
+        "heading",
+        "body",
+        "list",
+        "caption",
+        "table_text",
+        "figure_text",
+        "footnote",
+        "header",
+        "footer",
+        "page_number",
+        "sidebar",
+        "stamp",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "role_confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "semantic_order_confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "semantic_order_index": {
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "semantic_order_source": {
+      "enum": [
+        "docling",
+        "geometric_fallback",
+        "native_single_column",
+        "ocr_region",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "block_id",
+    "page_number",
+    "block_index",
+    "bbox",
+    "block_type",
+    "text",
+    "lines",
+    "physical_order_index",
+    "semantic_order_index",
+    "semantic_order_source",
+    "semantic_order_confidence",
+    "role",
+    "role_confidence",
+    "excluded_from_semantic",
+    "docling_element_ids"
+  ],
+  "title": "Native evidence text block with semantic annotations",
+  "type": "object"
+}

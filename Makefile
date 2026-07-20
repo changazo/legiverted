@@ -1,4 +1,4 @@
-.PHONY: install install-all test lint typecheck check build doctor schemas
+.PHONY: install install-all test lint typecheck check build doctor schemas schemas-check
 
 install:
 	uv sync --group dev
@@ -15,7 +15,7 @@ lint:
 typecheck:
 	uv run mypy src/legiverted
 
-check: lint typecheck test
+check: lint typecheck test schemas-check
 
 build:
 	uv build
@@ -24,4 +24,7 @@ doctor:
 	uv run legiverted doctor
 
 schemas:
-	PYTHONPATH=src python scripts/export_schemas.py
+	uv run python scripts/export_schemas.py
+
+schemas-check:
+	uv run python scripts/export_schemas.py --check
