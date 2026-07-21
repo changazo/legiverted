@@ -65,6 +65,7 @@ def _text_block_from_dict(page_number: int, block_index: int, raw: dict[str, Any
         block_id=f"P{page_number:04d}-B{block_index:04d}",
         page_number=page_number,
         block_index=block_index,
+        physical_order_index=block_index - 1,
         bbox=_bbox(raw.get("bbox", [0, 0, 0, 0])),
         block_type="text",
         text="\n".join(block_text_parts).strip(),
@@ -207,7 +208,10 @@ def extract_document(
                 detect_page_number_candidates(blocks, float(page.rect.width), float(page.rect.height))
             )
 
-        printed_labels = reconcile_printed_page_labels(candidate_sets)
+        printed_labels = reconcile_printed_page_labels(
+            candidate_sets,
+            pdf_page_labels=pdf_page_labels,
+        )
         for page, printed_label in zip(pages, printed_labels, strict=True):
             page.printed_page_label = printed_label
 

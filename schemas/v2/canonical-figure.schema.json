@@ -1,0 +1,166 @@
+{
+  "$defs": {
+    "asset": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "bbox": {
+          "$ref": "#/$defs/bbox"
+        },
+        "page_number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "perceptual_hash": {
+          "pattern": "^[0-9a-fA-F]+$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "placement_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_id",
+        "placement_id",
+        "source",
+        "page_number",
+        "bbox",
+        "path",
+        "sha256",
+        "perceptual_hash"
+      ],
+      "type": "object"
+    },
+    "bbox": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/canonical-figure.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "asset_ids": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "assets": {
+      "items": {
+        "$ref": "#/$defs/asset"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "bbox": {
+      "$ref": "#/$defs/bbox"
+    },
+    "canonical_figure_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "caption": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "caption_association_method": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "caption_bbox": {
+      "$ref": "#/$defs/bbox"
+    },
+    "caption_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "figure_number": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "is_multi_panel": {
+      "type": "boolean"
+    },
+    "page_number": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "panel_count": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "source_extractors": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "canonical_figure_id",
+    "page_number",
+    "figure_number",
+    "caption",
+    "caption_id",
+    "caption_bbox",
+    "caption_association_method",
+    "bbox",
+    "asset_ids",
+    "source_extractors",
+    "assets",
+    "panel_count",
+    "is_multi_panel",
+    "confidence"
+  ],
+  "title": "Canonical scholarly figure record",
+  "type": "object"
+}

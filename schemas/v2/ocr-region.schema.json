@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "bbox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "type": "number"
+        },
+        "x1": {
+          "type": "number"
+        },
+        "y0": {
+          "type": "number"
+        },
+        "y1": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/ocr-region.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bbox": {
+      "$ref": "#/$defs/bbox"
+    },
+    "confidence": {
+      "maximum": 100,
+      "minimum": 0,
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "engine": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "engine_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "image_area_ratio": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "image_path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "languages": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "low_confidence": {
+      "type": "boolean"
+    },
+    "ocr_attempted": {
+      "type": "boolean"
+    },
+    "ocr_succeeded": {
+      "type": "boolean"
+    },
+    "overlapping_native_chars": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "page_number": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "parameters": {
+      "type": "object"
+    },
+    "region_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "risk_score": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "screenshot_like": {
+      "type": "boolean"
+    },
+    "source": {
+      "enum": [
+        "embedded_image",
+        "page_render"
+      ],
+      "type": "string"
+    },
+    "source_asset_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "region_id",
+    "page_number",
+    "bbox",
+    "source",
+    "source_asset_ids",
+    "image_area_ratio",
+    "overlapping_native_chars",
+    "risk_score",
+    "screenshot_like",
+    "ocr_attempted",
+    "ocr_succeeded",
+    "text",
+    "engine",
+    "engine_version",
+    "languages",
+    "confidence",
+    "parameters",
+    "image_path",
+    "low_confidence"
+  ],
+  "title": "Derived raster-text risk and OCR region",
+  "type": "object"
+}

@@ -57,6 +57,25 @@ def relative_posix(path: Path, root: Path) -> str:
     return path.resolve().relative_to(root.resolve()).as_posix()
 
 
+def sanitize_invocation(
+    command: list[str], *, processing_root: Path, record_absolute_paths: bool
+) -> list[str]:
+    if record_absolute_paths:
+        return list(command)
+    sanitized: list[str] = []
+    resolved_root = processing_root.resolve()
+    for value in command:
+        candidate = Path(value)
+        if not candidate.is_absolute():
+            sanitized.append(value)
+            continue
+        try:
+            sanitized.append(candidate.resolve().relative_to(resolved_root).as_posix())
+        except ValueError:
+            sanitized.append(candidate.name)
+    return sanitized
+
+
 def package_version(module_name: str) -> str | None:
     try:
         module = __import__(module_name)

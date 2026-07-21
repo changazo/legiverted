@@ -1,0 +1,176 @@
+{
+  "$defs": {
+    "bbox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "type": "number"
+        },
+        "x1": {
+          "type": "number"
+        },
+        "y0": {
+          "type": "number"
+        },
+        "y1": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v2/semantic-block.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "properties": {
+        "evidence_block_ids": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "ocr_region_ids": {
+          "minItems": 1
+        }
+      }
+    }
+  ],
+  "properties": {
+    "continues_from_previous_page": {
+      "type": "boolean"
+    },
+    "continues_to_next_page": {
+      "type": "boolean"
+    },
+    "docling_element_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "evidence_bboxes": {
+      "items": {
+        "$ref": "#/$defs/bbox"
+      },
+      "type": "array"
+    },
+    "evidence_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "excluded_from_chunks": {
+      "type": "boolean"
+    },
+    "ocr_region_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "page_number": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "paragraph_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "physical_order_index": {
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "role": {
+      "enum": [
+        "title",
+        "author",
+        "byline",
+        "affiliation",
+        "abstract",
+        "heading",
+        "body",
+        "list",
+        "caption",
+        "table_text",
+        "figure_text",
+        "footnote",
+        "header",
+        "footer",
+        "page_number",
+        "sidebar",
+        "stamp",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "role_confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "semantic_block_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "semantic_order_confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "semantic_order_index": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "semantic_order_source": {
+      "enum": [
+        "docling",
+        "geometric_fallback",
+        "native_single_column",
+        "ocr_region"
+      ],
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "semantic_block_id",
+    "page_number",
+    "semantic_order_index",
+    "semantic_order_source",
+    "semantic_order_confidence",
+    "physical_order_index",
+    "role",
+    "role_confidence",
+    "text",
+    "evidence_block_ids",
+    "evidence_bboxes",
+    "docling_element_ids",
+    "ocr_region_ids",
+    "excluded_from_chunks",
+    "paragraph_id",
+    "continues_from_previous_page",
+    "continues_to_next_page"
+  ],
+  "title": "Reconciled semantic block record",
+  "type": "object"
+}

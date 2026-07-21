@@ -6,7 +6,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Legiverted turns a research PDF into a reproducible directory designed for retrieval, quotation, audit, and downstream agent use. The primary corpus preserves physical PDF page boundaries, stable block identifiers, page labels, detected printed page numbers, source coordinates, raw page text, rendered pages, figures, citation-safe chunks, QA reports, and complete processing provenance.
+Legiverted turns a research PDF into a reproducible directory designed for retrieval, quotation, audit, and downstream agent use. It separates immutable native evidence from deterministic semantic reconciliation and agent-facing retrieval. The output preserves physical PDF page boundaries, stable block identifiers, page labels, printed page tokens, coordinates, raw page text, page renders, reconciled reading order, local OCR regions, canonical figures and tables, page-safe chunks, truthful QA states, and complete processing provenance.
 
 Legiverted contains **no LLM feature**. It does not require an API key, does not send documents to a model provider, and does not use generative rewriting in the canonical extraction path.
 
@@ -22,7 +22,7 @@ Typical PDF-to-text conversion optimizes for readable prose. That is not enough 
 - avoid chunks that silently cross page boundaries;
 - reproduce the same processing run later.
 
-Legiverted treats the PDF as evidence. The normalized corpus is useful, but `source/original.pdf` remains the source of truth.
+Legiverted treats the PDF as evidence. Semantic reading order is useful, but `source/original.pdf`, native blocks, and page renders remain the source of truth.
 
 ## Core guarantees
 
@@ -30,9 +30,13 @@ Legiverted treats the PDF as evidence. The normalized corpus is useful, but `sou
 - Every physical page has explicit `PDF_PAGE_START` and `PDF_PAGE_END` markers.
 - Every extracted text block receives a stable ID such as `P0007-B0014`.
 - Citation-safe chunks never cross a physical PDF page.
-- Raw text, normalized text, coordinates, page renders, and QA results remain separately available.
-- Optional OCR creates `source/ocr_enriched.pdf`; it never replaces the original.
-- Optional enrichment failures are reported and do not silently alter the canonical corpus.
+- Native physical order and reconciled semantic order are stored separately and linked by block IDs and bounding boxes.
+- Exact/native and semantic page-bounded corpora are both emitted; neither obscures the other.
+- Raw text, normalized text, semantic text, coordinates, page renders, and QA results remain separately available.
+- Optional document OCR creates `source/ocr_enriched.pdf`; region OCR creates derived records. Neither replaces original/native text.
+- Docling coverage, semantic-order confidence, unresolved mappings, and optional enrichment failures are explicit.
+- QA distinguishes structural validity, extraction completeness, semantic-order reliability, and citation readiness.
+- Persistent artifacts omit absolute source/home paths by default.
 - The CLI is non-interactive and can emit one JSON object for reliable agent orchestration.
 
 ## Quick start
@@ -42,7 +46,7 @@ Prerequisites:
 - Python 3.11 or newer;
 - [uv](https://docs.astral.sh/uv/) for environment and command management;
 - Docker only when using the optional local GROBID service;
-- OCR system packages only when processing scanned PDFs.
+- OCR system packages when processing scanned PDFs or text-bearing raster regions.
 
 ### Core installation
 
@@ -109,6 +113,7 @@ Successful stdout:
 
 ```json
 {
+  "schema_version": "2.0",
   "document_id": "research-paper__9f3f0fa1e2c8",
   "error": null,
   "exit_code": 0,
@@ -117,11 +122,15 @@ Successful stdout:
   "output_dir": "/another/location/processed-papers/research-paper__9f3f0fa1e2c8",
   "page_count": 20,
   "primary_corpus": "/another/location/processed-papers/research-paper__9f3f0fa1e2c8/corpus/agent_corpus_page_bounded.txt",
+  "structurally_valid": true,
+  "extraction_complete": true,
+  "semantic_order_reliable": true,
+  "citation_ready": true,
   "warning_count": 0
 }
 ```
 
-`--json` writes exactly one JSON object to stdout. Human-readable diagnostics and progress messages go to stderr. See [Agent usage](docs/AGENT_USAGE.md) and [AGENTS.md](AGENTS.md).
+`--json` writes exactly one JSON object to stdout. Human-readable diagnostics and progress messages go to stderr. In schema 2.0, `ok` mirrors `citation_ready`; an optional/degraded run can therefore return exit code 0 with `ok: false` and usable evidence outputs. The exit code reports command completion, while the four quality booleans report content readiness. See [Agent usage](docs/AGENT_USAGE.md) and [AGENTS.md](AGENTS.md).
 
 Repository wrappers are available when an agent should not construct the full command itself:
 
@@ -145,49 +154,53 @@ All wrappers resolve the input and output paths before invoking the CLI and pres
 
 ```text
 processed/
-└── paper-name__<sha256-prefix>/
-    ├── README.md
-    ├── manifest.json
-    ├── processing_report.json
-    ├── source/
-    │   ├── original.pdf
-    │   ├── sha256.txt
-    │   ├── pdf_metadata.json
-    │   └── ocr_enriched.pdf          # only when OCR runs
-    ├── corpus/
-    │   ├── agent_corpus_page_bounded.txt
-    │   ├── agent_corpus_page_bounded.md
-    │   └── document_normalized.txt
-    ├── pages/
-    │   └── page_0001.md
-    ├── pages_raw/
-    │   └── page_0001.txt
-    ├── page_images/
-    │   └── page_0001.png
-    ├── figures/
-    ├── tables/
-    ├── structured/
-    │   ├── pages.jsonl
-    │   ├── blocks.jsonl
-    │   ├── embedded_images.jsonl
-    │   ├── figures.jsonl
-    │   ├── tables.jsonl
-    │   ├── references.jsonl
-    │   └── footnotes.jsonl
-    ├── chunks/
-    │   └── chunks_page_safe.jsonl
-    ├── extractors/
-    │   ├── docling/
-    │   └── grobid/
-    ├── qa/
-    │   ├── qa_report.json
-    │   ├── suspicious_pages.jsonl
-    │   └── visual_overlays/
-    └── logs/
+`-- paper-name__<sha256-prefix>/
+    |-- README.md
+    |-- manifest.json
+    |-- processing_report.json
+    |-- source/
+    |   |-- original.pdf
+    |   |-- sha256.txt
+    |   |-- pdf_metadata.json
+    |   `-- ocr_enriched.pdf          # only when document OCR runs
+    |-- corpus/
+    |   |-- agent_corpus_page_bounded.txt
+    |   |-- semantic_page_bounded.txt
+    |   |-- native_exact_page_bounded.txt
+    |   `-- document_normalized.txt
+    |-- pages/
+    |-- pages_semantic/
+    |-- pages_raw/
+    |-- page_images/
+    |-- ocr_regions/
+    |-- figures/
+    |   `-- canonical/
+    |-- tables/
+    |   `-- canonical/
+    |-- structured/
+    |   |-- pages.jsonl
+    |   |-- blocks.jsonl
+    |   |-- semantic_blocks.jsonl
+    |   |-- ocr_regions.jsonl
+    |   |-- embedded_images.jsonl
+    |   |-- figures.jsonl
+    |   |-- canonical_figures.jsonl
+    |   |-- tables.jsonl
+    |   |-- canonical_tables.jsonl
+    |   |-- references.jsonl
+    |   `-- footnotes.jsonl
+    |-- chunks/chunks_page_safe.jsonl
+    |-- extractors/
+    |   |-- docling/coverage.json
+    |   `-- grobid/
+    |-- qa/
+    |   |-- qa_report.json
+    |   |-- suspicious_pages.jsonl
+    |   `-- visual_overlays/
+    `-- logs/
 ```
 
-The exact schema is documented in [docs/OUTPUT_SCHEMA.md](docs/OUTPUT_SCHEMA.md).
- Machine-readable JSON Schemas for manifests, process results, pages, blocks, and chunks are versioned under [`schemas/`](schemas/). Regenerate them with `make schemas`.
+The schema-2.0 contract and migration notes are documented in [docs/OUTPUT_SCHEMA.md](docs/OUTPUT_SCHEMA.md). Legacy 1.0 JSON Schemas remain at [`schemas/`](schemas/); 2.0 contracts live under [`schemas/v2/`](schemas/v2/). `make schemas` canonicalizes and validates the full 2.0 set without rewriting retained 1.0 contracts; `make schemas-check` performs a read-only freshness check.
 
 ## Page boundaries
 
@@ -204,7 +217,7 @@ printed_page_label_confidence=0.970
 extraction_source=native
 >>>
 
-[P0007-B0014 bbox=[72.0, 221.4, 518.2, 294.6]]
+[P0007-S0011 evidence=['P0007-B0014'] bboxes=[[72.0, 221.4, 518.2, 294.6]] order=10 source=docling confidence=0.950 role=body]
 Text from the page...
 
 <<<PDF_PAGE_END
@@ -221,16 +234,18 @@ Legiverted distinguishes four concepts:
 3. `pdf_page_label`: internal PDF page label, when available.
 4. `printed_page_label`: conservatively detected header/footer number, with source, bounding box, and confidence.
 
+This is the semantic corpus form. `native_exact_page_bounded.*` retains native physical order and native block markers for verification.
+
 ## Processing profiles
 
-| Profile | PyMuPDF | Page renders | OCR | Docling | GROBID | Intended use |
+| Profile | Evidence | Semantic reconciliation | Raster regions | Docling | GROBID | Intended use |
 |---|---:|---:|---:|---:|---:|---|
-| `fast` | yes | 150 DPI | no | no | no | Fast local extraction of born-digital PDFs |
-| `standard` | yes | 200 DPI | automatic | optional | no | General document processing |
-| `academic` | yes | 200 DPI | automatic | optional | optional local service | Research papers and bibliographies |
-| `strict-citation` | yes | 240 DPI | automatic | optional | optional local service | Quotation and page-level audit |
+| `fast` | yes | deterministic geometry | no | no | no | Fast local extraction of born-digital PDFs |
+| `standard` | yes | Docling/geometry | automatic | optional | no | General document processing |
+| `academic` | yes | Docling/geometry | automatic | optional | optional local service | Research papers and bibliographies |
+| `strict-citation` | yes | Docling/geometry with stricter confidence | automatic | optional | optional local service | Quotation and page-level audit |
 
-“Optional” means the profile attempts the component when it is installed or reachable, records its status, and continues with the canonical PyMuPDF layer when it is unavailable. A custom YAML configuration can mark a component as required.
+"Optional" means the profile attempts the local component when installed or reachable, records its status and coverage, and continues through a deterministic fallback when allowed. A custom YAML configuration can mark a component as required.
 
 ```bash
 uv run legiverted process paper.pdf \
@@ -241,39 +256,71 @@ uv run legiverted process paper.pdf \
 Example override:
 
 ```yaml
+record_absolute_paths: false
 ocr:
   languages: [eng, spa]
+  raster_regions: true
+  raster_min_area_ratio: 0.05
+  raster_min_confidence: 60.0
 docling:
   required: true
+semantic:
+  prefer_docling: true
+  exclude_furniture: true
+  minimum_reliable_confidence: 0.70
 grobid:
   required: true
   url: http://localhost:8070
 ```
 
-## Canonical extraction and enrichments
+## Three processing layers
 
-Legiverted keeps extractor responsibilities separate:
+Legiverted does not move directly from raw PyMuPDF blocks to retrieval chunks:
+
+1. The **evidence layer** preserves the original/hash, native text, physical order, spans/fonts, bounding boxes, embedded assets, internal labels, and page renders.
+2. The **reconciled semantic layer** combines complete reliable Docling order with page/geometry/text/role mappings, or uses a region-aware geometric fallback. It classifies roles and furniture, detects raster-text regions, and reconciles canonical figures/tables.
+3. The **retrieval layer** emits dual corpora, semantic page-safe chunks, table anchors, citation metadata, and quality signals.
+
+Extractor responsibilities remain separate:
 
 - **pypdf**: metadata and internal page labels.
-- **PyMuPDF**: physical pages, raw text, ordered text blocks, spans, fonts, bounding boxes, embedded raster images, and page renders.
-- **OCRmyPDF**: optional searchable derivative for scanned or low-text PDFs.
-- **Docling**: optional structural JSON/Markdown plus provenance-based figure/table crops.
-- **GROBID**: optional local TEI, bibliography, and footnote extraction for academic documents.
+- **PyMuPDF**: physical/native pages, text blocks, spans, fonts, bounding boxes, embedded raster images, and page renders.
+- **OCRmyPDF and Tesseract**: optional local document/region OCR derivatives; native text is never overwritten.
+- **Docling**: optional local structure and reading order, with full-page-range provenance audit and figure/table materialization.
+- **GROBID**: optional local TEI, bibliography, and note extraction for academic documents.
 
-Docling and GROBID outputs are retained under `extractors/`; they do not overwrite the canonical raw page extraction.
+Docling and GROBID raw outputs remain under `extractors/`. See [Architecture](docs/ARCHITECTURE.md).
+
+## Semantic reading order and furniture
+
+Each reconciled block records physical and semantic indices, a source (`docling`, `geometric_fallback`, `native_single_column`, or `ocr_region`), confidence, role, evidence IDs/bounding boxes, and any Docling/OCR links. Docling order is accepted only on a completely represented, reliably mapped page. Otherwise the deterministic fallback segments vertical regions around full-width interruptions and completes a column within each region before moving to the next.
+
+Repeated running headers, footers, page numbers, and side stamps remain in raw evidence but are excluded from semantic chunks by default. Uncertain ordering emits `READING_ORDER_COLUMN_INTERLEAVING_RISK` instead of silently certifying the page.
+
+## Docling coverage
+
+Legiverted determines the physical page count before conversion, explicitly requests the full one-based range, and derives represented pages from Docling item provenance. `extractors/docling/coverage.json` records requested/seen/missing pages, coverage ratio, version, conversion status, and configuration.
+
+Incomplete optional coverage emits `DOCLING_PAGE_COVERAGE_MISMATCH` and falls back geometrically. If Docling is marked `required: true`, incomplete coverage fails with a nonzero exit.
+
+## Figures and tables
+
+Raw visual assets and scholarly figures are separate concepts: one figure found by multiple extractors, or several panels governed by one caption, can become one canonical figure while retaining every source asset. Use `visual_asset_count` for extractor assets and `canonical_figure_count` for scholarly figures.
+
+Canonical tables retain caption, page/bounding box, extractor provenance, cell grid, crop, confidence, and warnings. They export JSON, Markdown, HTML with spans, and CSV only when rectangular and lossless. Semantic corpora include anchors to the canonical bundles.
 
 ## Citation workflow
 
 For a quotation-capable agent:
 
 1. Search `chunks/chunks_page_safe.jsonl`.
-2. Read the matching `page_number`, `block_ids`, and page labels.
-3. Retrieve the exact block from `structured/blocks.jsonl` or the bounded page corpus.
-4. Verify punctuation and glyphs against `pages_raw/page_XXXX.txt`.
-5. When precision matters, inspect `page_images/page_XXXX.png` or `source/original.pdf`.
-6. Cite the appropriate printed or physical page number explicitly.
+2. Read the matching physical page, semantic IDs, evidence `block_ids`, bounding boxes, source modes, confidence, and OCR-region links.
+3. Resolve semantic records in `structured/semantic_blocks.jsonl` and native evidence in `structured/blocks.jsonl`.
+4. Verify exact text against `corpus/native_exact_page_bounded.*` or `pages_raw/page_XXXX.txt`.
+5. Inspect `page_images/page_XXXX.png` or `source/original.pdf` for punctuation, glyphs, equations, and layout.
+6. Cite the appropriate physical page, internal label, or printed page token explicitly.
 
-The page-safe chunk file is a retrieval index, not a replacement for source verification.
+The semantic page-safe chunk file is a retrieval index, not a replacement for source verification. OCR-derived text must be checked against its source region before being quoted as exact.
 
 ## CLI reference
 
@@ -333,7 +380,9 @@ The default service is local-only. Bibliographic consolidation is disabled by de
 
 ## OCR
 
-OCR is selected page-document-wide using conservative native-text diagnostics. When triggered, OCRmyPDF produces a derivative and PyMuPDF extracts from that derivative. The original remains unchanged.
+Document OCR uses conservative native-text diagnostics. When triggered, OCRmyPDF produces a searchable derivative. In addition, region-level detection finds screenshot/document-like raster areas with little overlapping native text, including mixed pages where a native caption would defeat a page-character threshold and wide prompt/code strips that occupy at least 5% of the page by default. Local Tesseract OCR is stored as a derived region linked to its page, bounding box, source asset/render, engine/version, languages, parameters, and confidence.
+
+Neither document OCR nor region OCR replaces `source/original.pdf`, `pages_raw/`, native block text, or physical order. Failed, unavailable, or low-confidence region OCR preserves the risk record and emits `RASTER_TEXT_RISK`.
 
 System packages required by OCRmyPDF vary by operating system. Run:
 
@@ -348,20 +397,21 @@ and consult the official OCRmyPDF installation documentation when `tesseract`, G
 Each output includes:
 
 - input SHA-256;
-- source path at processing time;
+- source basename and privacy-safe path metadata by default;
 - Legiverted version;
 - Git commit when available;
 - Python and platform versions;
 - complete resolved configuration;
-- component versions and execution status;
+- component versions, execution status, and Docling page coverage/configuration;
 - timestamps;
-- page, block, chunk, figure, and QA counts.
+- page, block, chunk, raw visual asset, canonical figure/table, and QA counts;
+- four explicit content-quality states.
 
 Use a specific Git revision and create a deployment lockfile with `uv lock` in the target environment. The repository also includes `constraints/tested-core.txt` with the direct versions used for release QA. Docling is pinned separately in `requirements/docling.txt` because its large, platform-sensitive dependency graph is installed as an integration layer. See [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md).
 
 ## Privacy and network behavior
 
-Legiverted has no LLM integration and no API-key configuration.
+Legiverted has no LLM integration, optional LLM feature, cloud inference path, or API-key configuration. Persistent artifacts omit absolute source/home paths and sanitize invocation arguments by default. The immediate CLI response may contain absolute runtime paths for orchestration. Set `record_absolute_paths: true` only when that machine-local disclosure is intentional.
 
 Potential network activity is limited to:
 
@@ -372,19 +422,37 @@ Potential network activity is limited to:
 
 The included GROBID profile disables metadata consolidation. For offline processing, preinstall dependencies and model artifacts, run a local GROBID container, and block outbound network access.
 
+## Truthful quality states
+
+Structural validity does not certify semantic completeness. The manifest, process result, and QA report distinguish:
+
+- `structurally_valid`: page, marker, ID, and page-safety invariants hold;
+- `extraction_complete`: no known Docling, raster-text, or table-structure gap remains;
+- `semantic_order_reliable`: no unresolved reading-order, furniture, or caption-association risk remains;
+- `citation_ready`: all preceding conditions are true.
+
+QA issues include severity, physical page, related block/asset IDs, evidence, and suggested remediation. Important content codes include `READING_ORDER_COLUMN_INTERLEAVING_RISK`, `DOCLING_PAGE_COVERAGE_MISMATCH`, `RASTER_TEXT_RISK`, `FIGURE_DUPLICATE_RISK`, `FIGURE_CAPTION_ASSOCIATION_RISK`, `TABLE_STRUCTURE_MISSING`, `SEMANTIC_CHUNK_FURNITURE_CONTAMINATION`, and `ABSOLUTE_PATH_DISCLOSURE`.
+
 ## Known limitations
 
 PDF is a presentation format, not a semantic document format. No deterministic parser can guarantee perfect reading order or exact recovery for every PDF. Important limitations include:
 
-- multi-column or irregular layouts may produce imperfect block order;
+- highly irregular, overlapping, or more-than-two-column layouts can still produce uncertain semantic order, which QA reports explicitly;
 - equations can be fragmented into spans;
-- vector-only figures are not PyMuPDF embedded images, although Docling provenance crops may recover them;
+- vector-only figures are not native embedded-image assets, although Docling/page crops may recover a canonical representation;
 - detected printed page numbers are heuristic and must be checked when confidence is low;
-- OCR can introduce character errors;
-- captions, footnotes, and references may require GROBID or Docling for strong structure;
+- local OCR can introduce character errors and cannot certify illegible screenshots;
+- figure panels/captions and complex tables may remain ambiguous and carry warnings;
+- captions, note classes, and references may require complete Docling or local GROBID output for strong structure;
 - encrypted PDFs requiring a password are rejected.
 
 Legiverted exposes uncertainty instead of hiding it.
+
+## Schema 2.0 migration
+
+Version 0.2.0 intentionally changes the output schema from 1.0 to 2.0. The agent corpus and chunks now use reconciled semantic order; the new native-exact corpus preserves the previous verification need. Consumers must follow semantic-to-evidence mappings, distinguish raw assets from canonical figures, inspect Docling coverage, and evaluate the four quality states rather than treating `ok` or balanced markers as content certification. Persistent absolute paths are opt-in.
+
+See the full [schema migration guide](docs/OUTPUT_SCHEMA.md#migration-from-schema-10). Do not mix schema-1.0 and schema-2.0 records in one index without an adapter.
 
 ## Development
 
@@ -406,7 +474,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Project status
 
-Legiverted is an alpha release. Its output schema is versioned, but breaking changes may occur before `1.0.0`. Open an issue with a minimal public PDF or a synthetic reproduction when reporting extraction bugs.
+Legiverted 0.2.0 is an alpha release using output schema 2.0. Breaking changes may still occur before `1.0.0` and will be called out explicitly. Open an issue with a minimal public PDF or a synthetic reproduction when reporting extraction bugs; do not commit copyrighted regression documents or their full outputs.
 
 ## License
 
