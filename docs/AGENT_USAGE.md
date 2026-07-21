@@ -1,6 +1,6 @@
 # Agent Usage
 
-Legiverted is designed for coding assistants, shell agents, schedulers, and subprocess wrappers. Processing is local, deterministic, non-interactive, and contains no LLM, generative API, hosted inference service, cloud OCR, or API-key configuration.
+Legiverted is designed for coding assistants, shell agents, schedulers, and subprocess wrappers. Processing is local, deterministic, non-interactive, and contains no LLM, VLM, generative API, hosted inference service, cloud OCR, or API-key configuration. Docling picture classification is local and non-generative.
 
 ## Invocation from another working directory
 
@@ -66,7 +66,7 @@ Do not equate process completion with content quality. A caller that accepts bes
 1. Reject password-protected input; Legiverted does not accept passwords.
 2. Run `legiverted doctor --json` when local dependencies are unknown.
 3. Use `fast` only when deterministic born-digital extraction is sufficient.
-4. Use `academic` for local Docling structure and optional local GROBID enrichment.
+4. Use `academic` for local Docling structure, local picture classification, and optional local GROBID enrichment.
 5. Use `strict-citation` for quotations, mixed raster/native pages, and page audit.
 6. If GROBID is unavailable, start the local Compose service or add `--no-grobid` when permitted.
 7. Never disable Docling/OCR merely to make a warning disappear.
@@ -95,7 +95,7 @@ uv --project /opt/tools/legiverted run legiverted inspect-page \
   /workspace/processed/input__abc123def456 7 --json
 ```
 
-The payload joins page metadata and scoped quality with evidence/semantic blocks, mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, vector visuals, tables, notes, and QA issues.
+The payload joins page metadata and scoped quality with evidence/semantic blocks, mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, picture classifications, vector visuals, tables, notes, and QA issues.
 
 Read all QA or filter one page:
 
@@ -133,13 +133,16 @@ Before declaring a document complete, inspect:
 - `structured/order_diagnostics.jsonl`: region/column transitions and confidence;
 - `structured/ocr_regions.jsonl`: raster risk, preprocessing, local engine confidence, word boxes, and cache provenance;
 - `structured/vector_visuals.jsonl`: drawing-heavy regions and semantic-overlap risk;
+- `structured/picture_classifications.jsonl`: local labels/scores, classifier and Docling provenance, raw/canonical visual links, confidence, warnings, and unresolved state;
 - `structured/canonical_figures.jsonl` and `canonical_tables.jsonl`: grouped provenance, captions, structure, and warnings;
 - `structured/notes.jsonl`: typed/anchored or unresolved notes;
 - `structured/paragraph_assemblies.jsonl`: optional cross-page continuation segments;
 - `qa/quality_assessments.jsonl`: document/page/chunk readiness;
 - `qa/qa_report.json`: stable issue IDs, dimensions, scopes, evidence, and remediation.
 
-`visual_asset_count` is not the number of scholarly figures. Use `canonical_figure_count` for that purpose. A page being present in Docling output does not make it reliable; consult the reliable page list.
+`visual_asset_count` is not the number of scholarly figures. Use `canonical_figure_count` for that purpose. A picture label is only a semantic signal and cannot establish scholarly-figure status by itself; inspect the raw asset, geometry, caption, and canonicalization warnings. Surface `PICTURE_CLASSIFICATION_UNAVAILABLE`, `PICTURE_CLASSIFICATION_FAILED`, `PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED`, `PICTURE_CLASSIFICATION_LOW_CONFIDENCE`, `PICTURE_CLASSIFICATION_CONFLICT`, and `ENRICHMENT_ARTIFACT_MISSING_FROM_REGISTRY` at their recorded scopes. A page being present in Docling output does not make it reliable; consult the reliable page list.
+
+The `academic` and `strict-citation` profiles enable classification; `fast` and `standard` do not. Custom YAML exposes only `docling.classify_pictures` and `docling.picture_images_scale` for this feature. Inspect the processing report's configured/requested/effective state before trusting it. Formula/code enrichments are VLM-backed in the supported Docling version, so their flags stay false, their stages are omitted from the restricted pipeline, and they have no supported configuration keys or canonical layers.
 
 ## Repository wrappers
 

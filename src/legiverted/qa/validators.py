@@ -12,6 +12,7 @@ from legiverted.models import (
     OCRRegionRecord,
     OrderDiagnosticRecord,
     PageRecord,
+    PictureClassificationRecord,
     QAConfig,
     QAIssue,
     QualitySummary,
@@ -37,10 +38,15 @@ def validate_outputs(
     canonical_tables: list[CanonicalTableRecord] | None = None,
     semantic_mappings: list[SemanticMappingRecord] | None = None,
     order_diagnostics: list[OrderDiagnosticRecord] | None = None,
+    picture_classifications: list[PictureClassificationRecord] | None = None,
+    picture_classification_issues: list[QAIssue] | None = None,
+    registered_artifact_paths: set[str] | None = None,
+    expected_enrichment_artifacts: set[str] | None = None,
     persisted_artifacts: list[Path] | None = None,
     record_absolute_paths: bool = False,
 ) -> list[QAIssue]:
-    issues: list[QAIssue] = []
+    issues: list[QAIssue] = list(picture_classification_issues or [])
+    picture_classifications = picture_classifications or []
 
     if len(pages) != expected_page_count:
         issues.append(
@@ -181,6 +187,195 @@ def validate_outputs(
                     "coverage_ratio": docling_coverage.coverage_ratio,
                 },
                 suggested_remediation="Use deterministic geometric fallback and inspect missing pages visually.",
+            )
+        )
+
+    if docling_coverage is not None:
+        stages = docling_coverage.enrichment_status.get("stages", {})
+        picture_stage = stages.get("picture_classification") if isinstance(stages, dict) else None
+        if isinstance(picture_stage, dict) and picture_stage.get("requested") is True:
+            stage_status = str(picture_stage.get("status") or "unknown")
+            issue_code = (
+                "PICTURE_CLASSIFICATION_UNAVAILABLE"
+                if stage_status == "unavailable"
+                else "PICTURE_CLASSIFICATION_FAILED"
+                if stage_status not in {"success", "not_applicable"}
+                else None
+            )
+            if issue_code and not any(issue.code == issue_code for issue in issues):
+                issues.append(
+                    QAIssue(
+                        severity="warning",
+                        code=issue_code,
+                        dimension="completeness",
+                        message=(
+                            "Requested local Docling picture classification was unavailable."
+                            if issue_code == "PICTURE_CLASSIFICATION_UNAVAILABLE"
+                            else "Requested local Docling picture classification did not classify every detected picture."
+                        ),
+                        related_ids=[
+                            str(value)
+                            for value in picture_stage.get("unresolved_source_element_ids", [])
+                        ],
+                        evidence={
+                            "stage_status": stage_status,
+                            "detected_count": picture_stage.get("detected_count", 0),
+                            "completed_count": picture_stage.get("completed_count", 0),
+                            "unresolved_count": picture_stage.get("unresolved_count", 0),
+                            "docling_version": docling_coverage.version,
+                            "resolved_configuration": docling_coverage.configuration,
+                        },
+                        suggested_remediation=(
+                            "Install or repair the pinned local picture-classifier assets, then rerun; no remote classifier is permitted."
+                        ),
+                    )
+                )
+
+    def has_classification_issue(code: str, classification_id: str) -> bool:
+        return any(
+            issue.code == code and classification_id in issue.related_ids for issue in issues
+        )
+
+    for classification in picture_classifications:
+        related_ids = sorted(
+            {
+                classification.classification_id,
+                classification.source_element_id,
+                *([classification.raw_asset_id] if classification.raw_asset_id is not None else []),
+                *(
+                    [classification.canonical_figure_id]
+                    if classification.canonical_figure_id is not None
+                    else []
+                ),
+            }
+        )
+        warning_codes = set(classification.warnings)
+        predictions = sorted(
+            classification.picture_classifications,
+            key=lambda value: (
+                -value.confidence,
+                value.classification_label.casefold(),
+                (value.classifier_id or "").casefold(),
+            ),
+        )
+        if (
+            not classification.provenance_resolved
+            or "PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED" in warning_codes
+        ) and not has_classification_issue(
+            "PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED",
+            classification.classification_id,
+        ):
+            issues.append(
+                QAIssue(
+                    severity="warning",
+                    code="PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED",
+                    dimension="citation",
+                    message=(
+                        "A Docling picture classification could not be grounded reliably in "
+                        "retained visual evidence."
+                    ),
+                    page_number=classification.page_number,
+                    related_ids=related_ids,
+                    evidence={
+                        "bbox": (classification.bbox.as_list() if classification.bbox else None),
+                        "source_provenance": [
+                            value.model_dump(mode="json")
+                            for value in classification.source_provenance
+                        ],
+                        "raw_asset_link_method": classification.raw_asset_link_method,
+                        "canonical_figure_link_method": (
+                            classification.canonical_figure_link_method
+                        ),
+                        "link_confidence": classification.link_confidence,
+                        "unresolved_reason": classification.unresolved_reason,
+                    },
+                    suggested_remediation=(
+                        "Inspect the Docling provenance box, raw visual asset, and original PDF "
+                        "page before relying on the classification."
+                    ),
+                )
+            )
+
+        low_confidence = bool(predictions and predictions[0].confidence < 0.50)
+        if (
+            low_confidence or "PICTURE_CLASSIFICATION_LOW_CONFIDENCE" in warning_codes
+        ) and not has_classification_issue(
+            "PICTURE_CLASSIFICATION_LOW_CONFIDENCE",
+            classification.classification_id,
+        ):
+            issues.append(
+                QAIssue(
+                    severity="warning",
+                    code="PICTURE_CLASSIFICATION_LOW_CONFIDENCE",
+                    dimension="citation",
+                    message="The picture classification is below the conservative confidence threshold.",
+                    page_number=classification.page_number,
+                    related_ids=related_ids,
+                    evidence={
+                        "predictions": [value.model_dump(mode="json") for value in predictions],
+                        "minimum_confidence": 0.50,
+                    },
+                    suggested_remediation=(
+                        "Treat the label as advisory and inspect the original visual before "
+                        "using it in citation-sensitive decisions."
+                    ),
+                )
+            )
+
+        conflicting_predictions = bool(
+            len(predictions) > 1
+            and predictions[0].classification_label.casefold()
+            != predictions[1].classification_label.casefold()
+            and predictions[0].confidence - predictions[1].confidence < 0.08
+        )
+        if (
+            conflicting_predictions or "PICTURE_CLASSIFICATION_CONFLICT" in warning_codes
+        ) and not has_classification_issue(
+            "PICTURE_CLASSIFICATION_CONFLICT",
+            classification.classification_id,
+        ):
+            issues.append(
+                QAIssue(
+                    severity="warning",
+                    code="PICTURE_CLASSIFICATION_CONFLICT",
+                    dimension="citation",
+                    message="The picture classification has competing plausible labels or links.",
+                    page_number=classification.page_number,
+                    related_ids=related_ids,
+                    evidence={
+                        "predictions": [value.model_dump(mode="json") for value in predictions],
+                        "conflict_margin": 0.08,
+                        "warnings": sorted(warning_codes),
+                    },
+                    suggested_remediation=(
+                        "Inspect classifier scores, visual provenance, and canonical-figure "
+                        "membership; do not use one disputed label as a figure decision."
+                    ),
+                )
+            )
+
+    normalized_expected_artifacts = {
+        value.replace("\\", "/").removeprefix("./")
+        for value in expected_enrichment_artifacts or set()
+    }
+    normalized_registered_artifacts = {
+        value.replace("\\", "/").removeprefix("./") for value in registered_artifact_paths or set()
+    }
+    missing_registry_artifacts = sorted(
+        normalized_expected_artifacts - normalized_registered_artifacts
+    )
+    for relative_path in missing_registry_artifacts:
+        issues.append(
+            QAIssue(
+                severity="error",
+                code="ENRICHMENT_ARTIFACT_MISSING_FROM_REGISTRY",
+                dimension="structural",
+                message="A picture-classification artifact is missing from the artifact registry.",
+                related_ids=[relative_path],
+                evidence={"relative_path": relative_path},
+                suggested_remediation=(
+                    "Regenerate the artifact registry after all classification artifacts are written."
+                ),
             )
         )
 
@@ -507,6 +702,12 @@ _CODE_DIMENSIONS: dict[str, str] = {
     "SEMANTIC_CHUNK_FURNITURE_CONTAMINATION": "semantic",
     "FIGURE_DUPLICATE_RISK": "semantic",
     "FIGURE_CAPTION_ASSOCIATION_RISK": "semantic",
+    "PICTURE_CLASSIFICATION_UNAVAILABLE": "completeness",
+    "PICTURE_CLASSIFICATION_FAILED": "completeness",
+    "PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED": "citation",
+    "PICTURE_CLASSIFICATION_LOW_CONFIDENCE": "citation",
+    "PICTURE_CLASSIFICATION_CONFLICT": "citation",
+    "ENRICHMENT_ARTIFACT_MISSING_FROM_REGISTRY": "structural",
     "ABSOLUTE_PATH_DISCLOSURE": "privacy",
 }
 

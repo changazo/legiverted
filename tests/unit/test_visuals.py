@@ -45,6 +45,8 @@ def test_same_figure_from_multiple_extractors_is_deduplicated() -> None:
         "pymupdf_embedded_image",
     ]
     assert figure["panel_count"] == 1
+    assert "picture_classifications" not in figure
+    assert all("picture_classifications" not in asset for asset in figure["assets"])
 
 
 def test_assets_sharing_one_caption_are_grouped_as_multi_panel() -> None:
@@ -236,6 +238,112 @@ def test_edge_furniture_remains_unassigned_raw_visual_evidence() -> None:
     assert result.canonical_figure_count == 0
     assert result.unassigned_asset_ids == ("EDITORIAL-BANNER", "PROMOTIONAL-BOX")
     assert result.issues == ()
+
+
+def test_confident_logo_classification_only_supports_furniture_filtering() -> None:
+    asset = {
+        "asset_id": "CLASSIFIED-ASSET",
+        "source": "docling_provenance_crop",
+        "label": "picture",
+        "page_number": 1,
+        "bbox": [12, 18, 300, 58],
+        "picture_classifications": [
+            {
+                "classification_label": "logo",
+                "confidence": 0.97,
+                "classifier_id": "DocumentPictureClassifier-v2.5",
+            }
+        ],
+    }
+
+    result = canonicalize_figures([asset], page_sizes={1: (612, 792)})
+
+    assert result.canonical_figure_count == 0
+    assert result.unassigned_asset_ids == ("CLASSIFIED-ASSET",)
+
+
+def test_negative_classification_propagates_across_cross_extractor_duplicate() -> None:
+    classified = {
+        "asset_id": "DOCLING-SIGNATURE",
+        "source": "docling_provenance_crop",
+        "label": "picture",
+        "page_number": 1,
+        "bbox": [12, 18, 300, 58],
+        "picture_classifications": [
+            {
+                "classification_label": "signature",
+                "confidence": 0.97,
+                "classifier_id": "local-classifier@fixture-revision",
+            }
+        ],
+    }
+    duplicate = {
+        "asset_id": "PYMUPDF-SAME-SIGNATURE",
+        "source": "pymupdf_embedded_image",
+        "label": "picture",
+        "page_number": 1,
+        "bbox": [12, 18, 300, 58],
+    }
+
+    result = canonicalize_figures(
+        [classified, duplicate],
+        page_sizes={1: (612, 792)},
+    )
+
+    assert result.canonical_figure_count == 0
+    assert result.unassigned_asset_ids == (
+        "DOCLING-SIGNATURE",
+        "PYMUPDF-SAME-SIGNATURE",
+    )
+
+
+def test_logo_classification_without_geometric_support_does_not_decide_status() -> None:
+    asset = {
+        "asset_id": "CENTERED-LOGO-LABEL",
+        "source": "docling_provenance_crop",
+        "label": "picture",
+        "page_number": 1,
+        "bbox": [90, 160, 520, 550],
+        "picture_classifications": [
+            {
+                "classification_label": "logo",
+                "confidence": 0.99,
+                "classifier_id": "DocumentPictureClassifier-v2.5",
+            }
+        ],
+    }
+
+    result = canonicalize_figures([asset], page_sizes={1: (612, 792)})
+
+    assert result.canonical_figure_count == 1
+    assert result.canonical_figures[0]["asset_ids"] == ["CENTERED-LOGO-LABEL"]
+
+
+def test_positive_picture_classification_does_not_promote_without_figure_gates() -> None:
+    asset = {
+        "asset_id": "UNRESOLVED-CHART",
+        "source": "docling_provenance_crop",
+        "label": "picture",
+        "page_number": 1,
+        "bbox": [80, 90, 480, 300],
+        "picture_classifications": [
+            {
+                "classification_label": "chart",
+                "confidence": 0.99,
+                "classifier_id": "DocumentPictureClassifier-v2.5",
+            }
+        ],
+    }
+
+    result = canonicalize_figures([asset], page_sizes={1: (612, 792)})
+
+    # Existing geometry/caption gates still decide canonical scholarly status;
+    # classification is retained as metadata on the resulting candidate.
+    assert result.canonical_figure_count == 1
+    assert result.canonical_figures[0]["caption"] is None
+    assert (
+        result.canonical_figures[0]["picture_classifications"][0]["classification_label"] == "chart"
+    )
 
 
 def test_spatial_caption_overrides_page_edge_furniture_prior() -> None:

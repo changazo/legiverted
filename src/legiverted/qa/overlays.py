@@ -26,6 +26,7 @@ def render_overlays(
     vector_visuals: Sequence[Mapping[str, Any]] | None = None,
     canonical_figures: Sequence[Mapping[str, Any]] | None = None,
     canonical_tables: Sequence[Mapping[str, Any]] | None = None,
+    picture_classifications: Sequence[Mapping[str, Any]] | None = None,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     with pymupdf.open(source_pdf) as document:
@@ -93,13 +94,21 @@ def render_overlays(
                 (vector_visuals or [], "VECTOR"),
                 (canonical_figures or [], "FIGURE"),
                 (canonical_tables or [], "TABLE"),
+                (picture_classifications or [], "PICTURE-CLASS"),
             )
             for records, label in visual_groups:
                 for record in records:
                     if int(record.get("page_number", 0)) != page_record.page_number:
                         continue
                     bbox = record.get("bbox")
-                    if not isinstance(bbox, Sequence) or len(bbox) != 4:
+                    if isinstance(bbox, Mapping):
+                        bbox = [bbox.get(key) for key in ("x0", "y0", "x1", "y1")]
+                    if (
+                        not isinstance(bbox, Sequence)
+                        or isinstance(bbox, (str, bytes))
+                        or len(bbox) != 4
+                        or any(not isinstance(value, int | float) for value in bbox)
+                    ):
                         continue
                     rect = pymupdf.Rect(*bbox)
                     shape.draw_rect(rect)
@@ -107,6 +116,7 @@ def render_overlays(
                         record.get("vector_visual_id")
                         or record.get("canonical_figure_id")
                         or record.get("table_id")
+                        or record.get("classification_id")
                         or label
                     )
                     shape.insert_text(

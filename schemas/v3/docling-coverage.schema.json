@@ -50,6 +50,16 @@
       "title": "Coverage Ratio",
       "type": "number"
     },
+    "enrichment_status": {
+      "additionalProperties": true,
+      "title": "Enrichment Status",
+      "type": "object"
+    },
+    "enrichments_complete": {
+      "default": true,
+      "title": "Enrichments Complete",
+      "type": "boolean"
+    },
     "error": {
       "anyOf": [
         {

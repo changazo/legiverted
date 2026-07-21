@@ -48,6 +48,16 @@
           "title": "Coverage Ratio",
           "type": "number"
         },
+        "enrichment_status": {
+          "additionalProperties": true,
+          "title": "Enrichment Status",
+          "type": "object"
+        },
+        "enrichments_complete": {
+          "default": true,
+          "title": "Enrichments Complete",
+          "type": "boolean"
+        },
         "error": {
           "anyOf": [
             {
@@ -291,6 +301,12 @@
       "title": "Chunk Count",
       "type": "integer"
     },
+    "classified_picture_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Classified Picture Count",
+      "type": "integer"
+    },
     "command": {
       "items": {
         "type": "string"
@@ -389,6 +405,11 @@
       "minimum": 0,
       "title": "Paragraph Assembly Count",
       "type": "integer"
+    },
+    "picture_classifications": {
+      "default": "structured/picture_classifications.jsonl",
+      "title": "Picture Classifications",
+      "type": "string"
     },
     "pipeline_name": {
       "default": "legiverted",
@@ -489,6 +510,12 @@
       },
       "title": "Tools",
       "type": "array"
+    },
+    "unresolved_picture_classification_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Unresolved Picture Classification Count",
+      "type": "integer"
     },
     "vector_visual_count": {
       "default": 0,

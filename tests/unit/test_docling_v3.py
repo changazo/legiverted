@@ -22,7 +22,7 @@ def _make_pdf(path: Path, page_count: int) -> None:
 def _fake_components(
     calls: list[tuple[int, int]],
     statuses: dict[tuple[int, int], str] | None = None,
-) -> tuple[type[Any], type[Any], type[Any], type[Any]]:
+) -> tuple[type[Any], type[Any], type[Any], type[Any], type[Any]]:
     status_by_range = statuses or {}
 
     class FakeInputFormat:
@@ -31,6 +31,18 @@ def _fake_components(
     class FakePipelineOptions:
         def __init__(self) -> None:
             self.accelerator_options = SimpleNamespace(num_threads=4)
+            self.picture_classification_options = SimpleNamespace(
+                engine_options=SimpleNamespace(
+                    engine_type="transformers",
+                    top_k=None,
+                    compile_model=True,
+                ),
+                model_spec=SimpleNamespace(
+                    name="fixture-classifier",
+                    repo_id="local/fixture-classifier",
+                    revision="fixture-revision",
+                ),
+            )
 
         def __setattr__(self, name: str, value: Any) -> None:
             if name == "generate_table_images":
@@ -38,8 +50,12 @@ def _fake_components(
             object.__setattr__(self, name, value)
 
     class FakePdfFormatOption:
-        def __init__(self, *, pipeline_options: Any) -> None:
+        def __init__(self, *, pipeline_options: Any, pipeline_cls: type[Any]) -> None:
             self.pipeline_options = pipeline_options
+            self.pipeline_cls = pipeline_cls
+
+    class FakeLegivertedPdfPipeline:
+        pass
 
     class FakeDocument:
         def __init__(self, represented_pages: list[int]) -> None:
@@ -94,7 +110,13 @@ def _fake_components(
                 errors=[],
             )
 
-    return FakeInputFormat, FakePipelineOptions, FakeConverter, FakePdfFormatOption
+    return (
+        FakeInputFormat,
+        FakePipelineOptions,
+        FakeConverter,
+        FakePdfFormatOption,
+        FakeLegivertedPdfPipeline,
+    )
 
 
 def _install_fake(

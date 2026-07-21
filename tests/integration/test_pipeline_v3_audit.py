@@ -210,6 +210,7 @@ def test_registry_hashes_counts_and_schema_references_are_valid(
         "structured/order_diagnostics.jsonl": "order-diagnostic.schema.json",
         "structured/pages.jsonl": "page.schema.json",
         "structured/paragraph_assemblies.jsonl": "paragraph-assembly.schema.json",
+        "structured/picture_classifications.jsonl": "picture-classification.schema.json",
         "structured/semantic_blocks.jsonl": "semantic-block.schema.json",
         "structured/semantic_mappings.jsonl": "semantic-mapping.schema.json",
         "structured/vector_visuals.jsonl": "vector-visual.schema.json",
@@ -253,6 +254,7 @@ def test_registry_hashes_counts_and_schema_references_are_valid(
                     _validate_schema(record["schema"], instance, schemas)
 
         manifest = _read_json(output_dir / "manifest.json")
+        report = _read_json(output_dir / "processing_report.json")
         counts = {
             "chunks/chunks_page_safe.jsonl": manifest["chunk_count"],
             "qa/quality_assessments.jsonl": manifest["quality_assessment_count"],
@@ -263,12 +265,21 @@ def test_registry_hashes_counts_and_schema_references_are_valid(
             "structured/order_diagnostics.jsonl": manifest["order_diagnostic_count"],
             "structured/pages.jsonl": manifest["page_count"],
             "structured/paragraph_assemblies.jsonl": manifest["paragraph_assembly_count"],
+            "structured/picture_classifications.jsonl": (
+                report["counts"]["picture_classification_records"]
+            ),
             "structured/semantic_mappings.jsonl": manifest["semantic_mapping_count"],
             "structured/vector_visuals.jsonl": manifest["vector_visual_count"],
         }
         registry_by_path = {record["path"]: record for record in records}
         for path, expected_count in counts.items():
             assert registry_by_path[path]["record_count"] == expected_count
+
+        assert manifest["classified_picture_count"] == 0
+        assert manifest["unresolved_picture_classification_count"] == 0
+        assert report["counts"]["detected_pictures"] == 0
+        assert report["counts"]["classified_pictures"] == 0
+        assert report["counts"]["unresolved_picture_classifications"] == 0
 
         vector_visuals = _read_jsonl(output_dir / "structured/vector_visuals.jsonl")
         assert len(vector_visuals) == 1
@@ -392,10 +403,17 @@ def test_inspect_page_and_qa_report_real_scoped_state(audited_runs: AuditRuns) -
 def test_docling_coverage_artifact_is_registered_and_schema_valid(
     audited_runs: AuditRuns,
 ) -> None:
+    config_path = audited_runs.workspace / "academic-without-model-downloads.yaml"
+    config_path.write_text(
+        "docling:\n  classify_pictures: false\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     result = process_pdf(
         audited_runs.source_pdf.resolve(),
         output_root=(audited_runs.workspace / "run-docling").resolve(),
         profile="academic",
+        config_path=config_path,
         command=[
             "legiverted",
             "process",

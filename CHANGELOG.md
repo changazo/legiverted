@@ -4,6 +4,30 @@ All notable changes to Legiverted will be documented in this file.
 
 The project follows [Semantic Versioning](https://semver.org/) after the first stable release. While the project is pre-1.0, output-schema changes may still be breaking and will be called out explicitly.
 
+## [0.4.0] - 2026-07-21
+
+### Added
+
+- Optional local, non-generative Docling picture classification with explicit `docling.classify_pictures` and `docling.picture_images_scale` configuration. It is enabled by the `academic` and `strict-citation` profiles and disabled by `fast` and `standard`.
+- A policy-restricted Docling pipeline constructs only permitted page-analysis and picture-classification stages; disabled VLM/generative wrappers are never instantiated. Classifier compilation is disabled for portable execution, while on-demand crop scale remains explicit and cache-keyed.
+- `structured/picture_classifications.jsonl` with stable page-local IDs, Docling source element/page/bounding-box provenance, ordered label/score/classifier predictions, raw-asset and canonical-figure links, confidence, warnings, and explicit unresolved state.
+- Additive schema-3.0 picture-classification contract and optional classification metadata on raw visual and canonical-figure records. Classification remains a semantic signal and cannot independently promote an asset to a scholarly figure.
+- Classification counts and paths in manifests/reports, artifact-registry entries with hashes and record counts, page-level read-only diagnostics, and Docling coverage-stage auditing.
+- Scoped QA codes `PICTURE_CLASSIFICATION_UNAVAILABLE`, `PICTURE_CLASSIFICATION_FAILED`, `PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED`, `PICTURE_CLASSIFICATION_LOW_CONFIDENCE`, `PICTURE_CLASSIFICATION_CONFLICT`, and `ENRICHMENT_ARTIFACT_MISSING_FROM_REGISTRY`.
+
+### Changed
+
+- Package version is `0.4.0`; output schema remains `3.0`. Existing schema-3.0 consumers can ignore the additive artifact and optional fields without migration.
+- Docling provenance now records the resolved classifier repository, immutable snapshot revision, classification settings and stage status. Its cache key includes classification enablement, picture scale, Docling version, and complete resolved conversion/classifier configuration.
+- Pinned Docling 2.113 classifies from page-backend crops, so `generate_picture_images` remains disabled to preserve bounded memory. Page batching, bounded queues, conservative threads, and complete-only cache writes remain in force.
+- Disabled classification preserves Docling's `1.0` structural image scale for `fast`/`standard`; enabled profiles apply the configured picture scale to preprocessing and on-demand crops while recording requested and resolved values separately.
+- Furniture-like picture labels may support existing caption/geometry/containment/duplication gates, but raw assets remain preserved and classification alone never determines canonical-figure membership.
+
+### Security and privacy
+
+- No LLM, VLM, generative feature, external API, hosted inference service, cloud OCR, API key, or cloud document-processing path was added. Docling remote services and external plugins remain disabled. Formula/code, picture-description, and generative chart stages are omitted from the restricted pipeline; formula/code flags stay false and no canonical formula/code layers are emitted.
+- Classifier weights may require a one-time installation download, but document content is processed locally. Persistent paths retain the existing privacy-safe defaults.
+
 ## [0.3.1] - 2026-07-20
 
 ### Fixed
@@ -129,3 +153,4 @@ The project follows [Semantic Versioning](https://semver.org/) after the first s
 [0.2.0]: https://github.com/changazo/legiverted/releases/tag/v0.2.0
 [0.3.0]: https://github.com/changazo/legiverted/releases/tag/v0.3.0
 [0.3.1]: https://github.com/changazo/legiverted/releases/tag/v0.3.1
+[0.4.0]: https://github.com/changazo/legiverted/releases/tag/v0.4.0

@@ -10,16 +10,16 @@ legiverted process /path/to/input.pdf \
   --json
 ```
 
-The resolved configuration is persisted in the manifest and processing report. It contains no API-key field and cannot enable an LLM, hosted inference service, cloud OCR, or generative feature.
+The resolved configuration is persisted in the manifest and processing report. It contains no API-key field and cannot enable an LLM, VLM, hosted inference service, cloud OCR, or generative feature. Docling picture classification is local and non-generative; remote services and external plugins remain disabled.
 
 ## Profiles
 
-| Profile | Semantic order | Raster-region OCR | Docling | GROBID | Typical use |
-|---|---|---|---|---|---|
-| `fast` | deterministic geometry | disabled by profile | disabled | disabled | Quick born-digital extraction |
-| `standard` | Docling when reliable, geometry fallback | automatic | optional local | disabled | General PDFs |
-| `academic` | Docling when reliable, geometry fallback | automatic | optional local | optional local | Scholarly structure and bibliography |
-| `strict-citation` | stricter mapping/order thresholds | automatic | optional local | optional local | Page-level verification and audit |
+| Profile | Semantic order | Raster OCR | Docling | Picture classification | GROBID | Typical use |
+|---|---|---|---|---:|---|---|
+| `fast` | deterministic geometry | disabled | disabled | off | disabled | Quick born-digital extraction |
+| `standard` | reliable Docling or geometry | automatic | optional local | off | disabled | General PDFs |
+| `academic` | reliable Docling or geometry | automatic | optional local | on | optional local | Scholarly structure and bibliography |
+| `strict-citation` | stricter mapping/order thresholds | automatic | optional local | on | optional local | Page-level verification and audit |
 
 “Optional” means a missing/incomplete component is recorded and deterministic fallback continues when allowed. It does not mean quality remains certified. Set `required: true` when a component must succeed under the run policy.
 
@@ -62,6 +62,8 @@ docling:
   required: false
   page_batch_size: 1
   cache_enabled: true
+  classify_pictures: true
+  picture_images_scale: 2.0
 
 semantic:
   enabled: true
@@ -110,6 +112,21 @@ OCR output supplements semantics and never overwrites native text. Disabling OCR
 Legiverted determines the physical page count before conversion and requests the full one-based page range. `page_batch_size` controls deterministic conversion batches and can help isolate failures; it does not relax coverage requirements. `cache_enabled` reuses only compatible complete conversions.
 
 `required: false` permits geometric fallback and emits `DOCLING_PAGE_COVERAGE_MISMATCH` for incomplete coverage. `required: true` makes incomplete or unavailable Docling a nonzero processing failure. Presence is distinct from reliability: pages from an unreliable batch cannot provide semantic order.
+
+The picture-classification keys map to the pinned Docling 2.113 pipeline:
+
+| Legiverted key | Docling option | Meaning |
+|---|---|---|
+| `classify_pictures` | `do_picture_classification` | Add local semantic labels to picture items. |
+| `picture_images_scale` | `images_scale` plus classifier crop scale when classification is enabled | Set the on-demand local classifier crop/page-processing scale; accepted range is `0.5` through `4.0`. |
+
+Docling 2.113's picture classifier consumes page-backend crops directly. When classification is enabled, Legiverted applies `picture_images_scale` to both the global Docling image scale and the classifier's effective crop scale. When it is disabled, the resolved structural scale stays at Docling's historical `1.0` so `fast`/`standard` do not pay the higher raster cost; the requested picture scale is still recorded and cache-keyed. `generate_picture_images` remains `false`, avoiding retained intermediate images. Compiled classifier inference is forced off so classification does not require a platform C/C++ compiler. If a future supported Docling API changes these contracts, the adapter must resolve and record the new settings explicitly. Remote services and external plugins are always disabled.
+
+Formula and code enrichment are outside the v0.4.0 scope because their supported Docling implementation is VLM-backed: `do_formula_enrichment` and `do_code_enrichment` are forced `false`, their stages are omitted from Legiverted's restricted pipeline, there are no user-configurable formula/code flags, and no formula/code canonical layers are emitted. Picture-description and generative chart stages are also omitted. Unknown configuration keys are rejected rather than silently enabling those paths.
+
+The picture classifier is local and non-generative. Its model weights may require a one-time download, but PDF content is not sent to a hosted model or API. Legiverted pins the supported classifier to an immutable snapshot rather than the repository's moving `main` reference. Coverage records, processing provenance, records, and reports include the resolved pipeline options plus classifier repository/snapshot metadata. The Docling cache key includes `classify_pictures`, `picture_images_scale`, the pinned Docling version, and the resolved conversion/model configuration; changing any of them invalidates the cache.
+
+An enabled stage reports `success`, `not_applicable`, `unavailable`, or failure diagnostics based on detected and completed source elements. Optional failures preserve native evidence and produce degraded scoped quality where relevant. With `required: true`, failure of a requested enrichment is a processing failure, with safe partial diagnostics retained.
 
 ## Semantic settings
 

@@ -1,12 +1,12 @@
 # Output Schema
 
-Legiverted 0.3.1 emits directory-based output schema `3.0`, validated with Draft 2020-12 JSON Schemas under `schemas/v3/`. Retained contracts are immutable: the five root `schemas/*.schema.json` files describe schema 1.0 and the eleven files under `schemas/v2/` describe schema 2.0.
+Legiverted 0.4.0 emits directory-based output schema `3.0`, validated with Draft 2020-12 JSON Schemas under `schemas/v3/`. The picture-classification layer is an additive artifact plus optional visual metadata, so no schema-version migration is required. Retained contracts are immutable: the five root `schemas/*.schema.json` files describe schema 1.0 and the eleven files under `schemas/v2/` describe schema 2.0.
 
 Consumers must read `schema_version` before selecting a contract. Do not combine records from different schema versions in one index without an explicit adapter.
 
 ## Schema management
 
-Schema 3.0 has 19 contracts:
+Schema 3.0 has 20 contracts:
 
 ```text
 artifact-registry.schema.json
@@ -20,6 +20,7 @@ ocr-region.schema.json
 order-diagnostic.schema.json
 page.schema.json
 paragraph-assembly.schema.json
+picture-classification.schema.json
 processing-report.schema.json
 process-result.schema.json
 qa-report.schema.json
@@ -75,6 +76,7 @@ After an intentional model change, `make schemas` generates and canonicalizes sc
 |   |-- vector_visuals.jsonl
 |   |-- embedded_images.jsonl
 |   |-- visual_assets.jsonl
+|   |-- picture_classifications.jsonl
 |   |-- figures.jsonl
 |   |-- canonical_figures.jsonl
 |   |-- tables.jsonl
@@ -82,6 +84,8 @@ After an intentional model change, `make schemas` generates and canonicalizes sc
 |   |-- references.jsonl
 |   `-- semantic_order.json
 |-- chunks/chunks_page_safe.jsonl
+|-- schemas/v3/
+|   `-- picture-classification.schema.json # portable registered contract
 |-- extractors/
 |   |-- docling/
 |   |   |-- document.json
@@ -109,11 +113,11 @@ Important corpus paths are:
 - `semantic_corpus`: reconciled semantic corpus;
 - `primary_corpus`: semantic agent-facing alias.
 
-Important counts distinguish raw and reconciled concepts, including raw visual assets, canonical figures/tables, vector visuals, semantic mappings, order diagnostics, paragraph assemblies, notes, and scoped quality assessments.
+Important counts distinguish raw and reconciled concepts, including raw visual assets, classified Docling source pictures, page-local picture-classification records, unresolved picture classifications, canonical figures/tables, vector visuals, semantic mappings, order diagnostics, paragraph assemblies, notes, and scoped quality assessments. `picture_classifications` points to `structured/picture_classifications.jsonl`; its portable contract is copied to `schemas/v3/picture-classification.schema.json` and both files are hash-registered.
 
 ### `processing_report.json`
 
-The processing report contains stage-level diagnostics, timings/status, resolved tool configuration, reconciliation summaries, counts, and document quality. It is an audit report, not a substitute for evidence records or `qa/qa_report.json`.
+The processing report contains stage-level diagnostics, timings/status, resolved tool configuration, reconciliation summaries, counts, and document quality. Its `picture_classification` object distinguishes `configured`, `docling_enabled`, `requested`, `enabled`, `effective`, and `stage_status`, and records the resolved classifier model ID. This prevents `--no-docling`, missing model assets, and `not_applicable` from being conflated. It is an audit report, not a substitute for evidence records or `qa/qa_report.json`.
 
 ### Immediate `ProcessResult`
 
@@ -153,7 +157,7 @@ Order diagnostics explain page-local regions, columns, transitions, related mapp
 
 ### `structured/ocr_regions.jsonl`
 
-Each raster-risk region records page/bounding box, source render or assets and hash, area/native-overlap diagnostics, screenshot classification, OCR attempt/success, engine/version/languages/parameters, confidence, text, crop, preprocessing, and cache provenance. Its open `parameters` object records deterministic retry summaries, PSM selection evidence, native-text comparison, `outcome`, `usable_for_semantics`, and `residual_risk`; these are additive schema-3.0 metadata in 0.3.1. When configured, `words` preserves per-token text, confidence, and page-coordinate bounding boxes.
+Each raster-risk region records page/bounding box, source render or assets and hash, area/native-overlap diagnostics, screenshot classification, OCR attempt/success, engine/version/languages/parameters, confidence, text, crop, preprocessing, and cache provenance. Its open `parameters` object records deterministic retry summaries, PSM selection evidence, native-text comparison, `outcome`, `usable_for_semantics`, and `residual_risk`. When configured, `words` preserves per-token text, confidence, and page-coordinate bounding boxes.
 
 ### `structured/vector_visuals.jsonl`
 
@@ -165,7 +169,15 @@ Vector-visual records identify drawing-heavy regions separately from embedded ra
 
 `embedded_images.jsonl`, `visual_assets.jsonl`, `figures.jsonl`, and `tables.jsonl` retain raw extractor findings. `canonical_figures.jsonl` groups duplicate assets and shared-caption panels while preserving source provenance. `visual_asset_count` must not be interpreted as a scholarly-figure count; use `canonical_figure_count`.
 
+Raw visual and canonical-figure records may carry optional picture-classification predictions and classification IDs. These are semantic metadata only and do not change the evidence status of raw assets or independently establish scholarly-figure membership.
+
 `canonical_tables.jsonl` points to bundles with caption, physical page/bounding box, extractor provenance, cell-grid JSON, Markdown, HTML preserving spans, visual crop metadata, confidence/warnings, and CSV only when the table is rectangular and lossless. Within each source-provenance record, `caption_resolution` is `docling_explicit`, `spatial_table_caption`, or `null`. A nearby `Figure` caption suppresses the false canonical table instead of persisting `spatial_figure_caption`. Unresolved captions carry `TABLE_CAPTION_ASSOCIATION_RISK`.
+
+### `structured/picture_classifications.jsonl`
+
+Each local Docling classification record contains schema/classification ID, physical page, the original Docling box/origin/character span plus its converted physical-page box, source element ID, ordered label/score/classifier predictions, optional raw-asset and canonical-figure links, link confidence, explicit provenance resolution, and warnings. Linked raw/canonical records carry optional classification IDs for reverse lookup. Stable IDs use deterministic page-local ordering. Insufficient page/geometry evidence remains unresolved; Legiverted does not invent a native asset or figure link.
+
+The classifier label is not proof that an asset is a scholarly figure. Furniture-like labels can support the existing caption, geometry, containment, duplication, and page-furniture gates, but all source assets remain retained. The artifact is registered with relative path, `application/x-ndjson`, `schemas/v3/picture-classification.schema.json`, record count, and SHA-256.
 
 ### `structured/notes.jsonl`
 
@@ -206,17 +218,29 @@ TABLE_STRUCTURE_MISSING
 TABLE_CAPTION_ASSOCIATION_RISK
 SEMANTIC_CHUNK_FURNITURE_CONTAMINATION
 ABSOLUTE_PATH_DISCLOSURE
+PICTURE_CLASSIFICATION_UNAVAILABLE
+PICTURE_CLASSIFICATION_FAILED
+PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED
+PICTURE_CLASSIFICATION_LOW_CONFIDENCE
+PICTURE_CLASSIFICATION_CONFLICT
+ENRICHMENT_ARTIFACT_MISSING_FROM_REGISTRY
 ```
+
+Picture-classification issues are scoped to the affected visual and page/chunk whenever possible. An optional classifier failure does not invalidate unrelated text. When an enabled stage detects a relevant picture but cannot classify or ground it reliably, the affected scope is not silently marked extraction-complete or citation-ready. Required Docling uses the existing nonzero failure mechanism.
 
 ## Docling coverage
 
-`extractors/docling/coverage.json` records physical/requested/seen/missing/unexpected pages, ratio, per-page completion, item-provenance count, conversion status/error, version/configuration, requested batches, reliable/unreliable pages, and cache key/hit. Only reliable pages may use Docling reading order.
+`extractors/docling/coverage.json` records physical/requested/seen/missing/unexpected pages, ratio, per-page completion, item-provenance count, conversion status/error, version/configuration, requested batches, reliable/unreliable pages, picture-classification stage status, classifier repository/revision, and cache key/hit. Only reliable pages may use Docling reading order.
 
 Incomplete optional coverage warns and uses deterministic fallback. Incomplete required coverage fails with a nonzero exit; a converter returning without raising is never sufficient evidence of complete coverage.
 
 ## Read-only diagnostic payloads
 
-`inspect-page OUTPUT_DIR PAGE --json` joins one physical page's evidence blocks, semantic blocks, mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, vector visuals, tables, notes, scoped quality, and QA issues. `qa OUTPUT_DIR [--page PAGE] --json` returns document/page quality, counts, and filtered issues. Both commands accept existing schema-2.0 and schema-3.0 output directories and do not reprocess the PDF.
+`inspect-page OUTPUT_DIR PAGE --json` joins one physical page's evidence blocks, semantic blocks, mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, picture classifications, vector visuals, tables, notes, scoped quality, and QA issues. `qa OUTPUT_DIR [--page PAGE] --json` returns document/page quality, counts, and filtered issues. Both commands accept existing schema-2.0 and schema-3.0 output directories and do not reprocess the PDF.
+
+## Compatibility within schema 3.0
+
+The v0.4.0 classification layer is additive. Existing schema-3.0 consumers may ignore `structured/picture_classifications.jsonl`, the manifest classification counts/path, and optional fields on visual records. Native evidence, corpora, page-safe chunks, prior artifact names, quality semantics, and schema version remain unchanged. Consumers that want the new metadata should feature-detect the registered artifact rather than infer classification success from Docling file presence. Formula/code artifacts and configuration flags are intentionally absent.
 
 ## Migration from schema 2.0 to 3.0
 

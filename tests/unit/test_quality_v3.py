@@ -7,9 +7,13 @@ import pytest
 from legiverted.models import (
     BoundingBox,
     ChunkRecord,
+    DoclingCoverage,
     OCRRegionRecord,
     OrderDiagnosticRecord,
     PageRecord,
+    PictureClassificationPredictionRecord,
+    PictureClassificationProvenanceRecord,
+    PictureClassificationRecord,
     QAConfig,
     QAIssue,
     SemanticBlockRecord,
@@ -17,6 +21,7 @@ from legiverted.models import (
     TextBlock,
 )
 from legiverted.qa.validators import derive_scoped_quality_assessments, validate_outputs
+from legiverted.reconcile.picture_classifications import build_picture_classification_layer
 
 
 def _page(page_number: int) -> PageRecord:
@@ -277,3 +282,236 @@ def test_raster_region_resolved_by_native_text_is_not_a_residual_risk(
     )
 
     assert all(issue.code != "RASTER_TEXT_RISK" for issue in issues)
+
+
+@pytest.mark.parametrize(
+    ("stage_status", "expected_code"),
+    [
+        ("unavailable", "PICTURE_CLASSIFICATION_UNAVAILABLE"),
+        ("failed", "PICTURE_CLASSIFICATION_FAILED"),
+    ],
+)
+def test_picture_classification_stage_failures_have_document_completeness_scope(
+    tmp_path: Path,
+    stage_status: str,
+    expected_code: str,
+) -> None:
+    page = _page(1)
+    chunk = _chunk(1)
+    corpus = tmp_path / f"{stage_status}.txt"
+    corpus.write_text(
+        "<<<PDF_PAGE_START page=1>>>\ntext\n<<<PDF_PAGE_END page=1>>>\n",
+        encoding="utf-8",
+    )
+    coverage = DoclingCoverage(
+        physical_page_count=1,
+        requested_pages=[1],
+        requested_range=[1, 1],
+        requested_page_count=1,
+        pages_seen=[1],
+        coverage_ratio=1.0,
+        page_coverage_complete=True,
+        complete=True,
+        enrichments_complete=False,
+        enrichment_status={
+            "complete": False,
+            "stages": {
+                "picture_classification": {
+                    "requested": True,
+                    "status": stage_status,
+                    "detected_count": 1,
+                    "completed_count": 0,
+                    "unresolved_count": 1,
+                    "unresolved_source_element_ids": ["#/pictures/0"],
+                }
+            },
+        },
+    )
+
+    issues = validate_outputs(
+        expected_page_count=1,
+        pages=[page],
+        chunks=[chunk],
+        primary_corpus=corpus,
+        config=QAConfig(warn_on_empty_page=False, require_complete_provenance=False),
+        docling_coverage=coverage,
+    )
+    quality, assessments = derive_scoped_quality_assessments(issues, [page], [chunk])
+    issue = next(item for item in issues if item.code == expected_code)
+
+    assert issue.dimension == "completeness"
+    assert issue.scope == "document"
+    assert issue.related_ids == ["#/pictures/0"]
+    assert quality.structurally_valid is True
+    assert quality.extraction_complete is False
+    assert quality.semantic_order_reliable is True
+    assert quality.citation_ready is False
+    assert all(
+        assessment.citation_ready
+        for assessment in assessments
+        if assessment.scope in {"page", "chunk"}
+    )
+
+
+def test_picture_classification_grounding_and_score_risks_are_page_scoped() -> None:
+    page = _page(1)
+    chunk = _chunk(1)
+    layer = build_picture_classification_layer(
+        {
+            "pictures": [
+                {
+                    "self_ref": "#/pictures/0",
+                    "prov": [
+                        {
+                            "page_no": 1,
+                            "bbox": {
+                                "l": 72,
+                                "t": 600,
+                                "r": 300,
+                                "b": 400,
+                                "coord_origin": "BOTTOMLEFT",
+                            },
+                        }
+                    ],
+                    "meta": {
+                        "classification": {
+                            "created_by": "local-fixture-classifier",
+                            "predictions": [
+                                {"class_name": "diagram", "confidence": 0.45},
+                                {"class_name": "logo", "confidence": 0.43},
+                            ],
+                        }
+                    },
+                }
+            ]
+        },
+        pages=[page],
+        raw_visual_assets=[],
+        canonical_figures=[],
+        minimum_confidence=0.8,
+        conflict_margin=0.05,
+    )
+
+    issues = list(layer.issues)
+    quality, _assessments = derive_scoped_quality_assessments(issues, [page], [chunk])
+    by_code = {issue.code: issue for issue in issues}
+
+    assert set(by_code) == {
+        "PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED",
+        "PICTURE_CLASSIFICATION_LOW_CONFIDENCE",
+        "PICTURE_CLASSIFICATION_CONFLICT",
+    }
+    assert by_code["PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED"].dimension == "citation"
+    assert by_code["PICTURE_CLASSIFICATION_LOW_CONFIDENCE"].dimension == "citation"
+    assert by_code["PICTURE_CLASSIFICATION_CONFLICT"].dimension == "citation"
+    assert all(issue.scope == "page" and issue.page_number == 1 for issue in issues)
+    assert layer.records[0].provenance_resolved is False
+    assert set(layer.records[0].warnings) == set(by_code)
+    assert quality.structurally_valid is True
+    assert quality.extraction_complete is True
+    assert quality.semantic_order_reliable is True
+    assert quality.citation_ready is False
+    assert page.quality is not None
+    assert page.quality.semantic_order_reliable is True
+    assert page.quality.citation_ready is False
+    assert chunk.quality is not None
+    assert chunk.quality.citation_ready is True
+
+
+def test_validator_derives_scoped_issues_from_classification_records(
+    tmp_path: Path,
+) -> None:
+    page = _page(1)
+    chunk = _chunk(1)
+    corpus = tmp_path / "classification-record.txt"
+    corpus.write_text(
+        "<<<PDF_PAGE_START page=1>>>\ntext\n<<<PDF_PAGE_END page=1>>>\n",
+        encoding="utf-8",
+    )
+    record = PictureClassificationRecord(
+        classification_id="PICCLS-P0001-0001",
+        page_number=1,
+        source_element_id="#/pictures/0",
+        source_provenance=[
+            PictureClassificationProvenanceRecord(
+                page_number=1,
+                coordinate_origin="TOPLEFT_PHYSICAL",
+            )
+        ],
+        picture_classifications=[
+            PictureClassificationPredictionRecord(
+                classification_label="diagram",
+                confidence=0.49,
+                classifier_id="local-fixture-classifier",
+            ),
+            PictureClassificationPredictionRecord(
+                classification_label="logo",
+                confidence=0.45,
+                classifier_id="local-fixture-classifier",
+            ),
+        ],
+        provenance_resolved=False,
+        unresolved_reason="raw_visual_asset_not_found",
+    )
+
+    issues = validate_outputs(
+        expected_page_count=1,
+        pages=[page],
+        chunks=[chunk],
+        primary_corpus=corpus,
+        config=QAConfig(warn_on_empty_page=False, require_complete_provenance=False),
+        picture_classifications=[record],
+    )
+    by_code = {issue.code: issue for issue in issues}
+
+    assert {
+        "PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED",
+        "PICTURE_CLASSIFICATION_LOW_CONFIDENCE",
+        "PICTURE_CLASSIFICATION_CONFLICT",
+    } <= set(by_code)
+    assert by_code["PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED"].dimension == "citation"
+    assert by_code["PICTURE_CLASSIFICATION_LOW_CONFIDENCE"].dimension == "citation"
+    assert by_code["PICTURE_CLASSIFICATION_CONFLICT"].dimension == "citation"
+    assert all(
+        by_code[code].page_number == 1
+        for code in (
+            "PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED",
+            "PICTURE_CLASSIFICATION_LOW_CONFIDENCE",
+            "PICTURE_CLASSIFICATION_CONFLICT",
+        )
+    )
+
+
+def test_missing_classification_registry_artifact_is_document_structural(
+    tmp_path: Path,
+) -> None:
+    page = _page(1)
+    chunk = _chunk(1)
+    corpus = tmp_path / "registry.txt"
+    corpus.write_text(
+        "<<<PDF_PAGE_START page=1>>>\ntext\n<<<PDF_PAGE_END page=1>>>\n",
+        encoding="utf-8",
+    )
+    expected_path = "structured/picture_classifications.jsonl"
+
+    issues = validate_outputs(
+        expected_page_count=1,
+        pages=[page],
+        chunks=[chunk],
+        primary_corpus=corpus,
+        config=QAConfig(warn_on_empty_page=False, require_complete_provenance=False),
+        expected_enrichment_artifacts={expected_path},
+        registered_artifact_paths=set(),
+    )
+    quality, assessments = derive_scoped_quality_assessments(issues, [page], [chunk])
+    issue = next(
+        item for item in issues if item.code == "ENRICHMENT_ARTIFACT_MISSING_FROM_REGISTRY"
+    )
+
+    assert issue.severity == "error"
+    assert issue.dimension == "structural"
+    assert issue.scope == "document"
+    assert issue.related_ids == [expected_path]
+    assert quality.structurally_valid is False
+    assert quality.citation_ready is False
+    assert all(not assessment.structurally_valid for assessment in assessments)

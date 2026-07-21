@@ -27,6 +27,9 @@ from legiverted.models import (
     PageRecord,
     ParagraphAssemblyRecord,
     ParagraphSegmentRecord,
+    PictureClassificationPredictionRecord,
+    PictureClassificationProvenanceRecord,
+    PictureClassificationRecord,
     ProcessingManifest,
     ProcessResult,
     QAIssue,
@@ -122,6 +125,38 @@ def _canonical_table_fixture() -> dict[str, Any]:
         "csv": "tables/canonical/table-p0001-001.csv",
     }
     return fixture
+
+
+def _picture_classification_fixture() -> dict[str, Any]:
+    return PictureClassificationRecord(
+        classification_id="PICCLS-P0001-0001",
+        page_number=1,
+        bbox=BoundingBox(x0=72, y0=120, x1=540, y1=360),
+        source_element_id="#/pictures/0",
+        source_provenance=[
+            PictureClassificationProvenanceRecord(
+                page_number=1,
+                bbox=BoundingBox(x0=72, y0=120, x1=540, y1=360),
+                coordinate_origin="TOPLEFT_PHYSICAL",
+                docling_bbox=BoundingBox(x0=72, y0=672, x1=540, y1=432),
+                docling_coordinate_origin="BOTTOMLEFT",
+                docling_charspan=(0, 24),
+            )
+        ],
+        picture_classifications=[
+            PictureClassificationPredictionRecord(
+                classification_label="diagram",
+                confidence=0.96,
+                classifier_id="local/picture-classifier@fixture-revision",
+            )
+        ],
+        raw_asset_id="SYNTHETIC-FIGURE",
+        raw_asset_link_method="docling_self_ref",
+        canonical_figure_id="FIG-P0001-001",
+        canonical_figure_link_method="raw_asset_membership",
+        link_confidence=1.0,
+        provenance_resolved=True,
+    ).model_dump(mode="json")
 
 
 def _fixtures() -> dict[str, dict[str, Any]]:
@@ -443,6 +478,27 @@ def _fixtures() -> dict[str, dict[str, Any]]:
             "notes": 1,
             "references": 0,
             "footnotes": 1,
+            "detected_pictures": 1,
+            "classified_pictures": 1,
+            "unresolved_picture_classifications": 0,
+            "picture_classification_predictions": 1,
+            "picture_classification_records": 1,
+        },
+        "picture_classification": {
+            "configured": True,
+            "docling_enabled": True,
+            "requested": True,
+            "enabled": True,
+            "effective": True,
+            "stage_status": "success",
+            "classifier_model_id": "local/picture-classifier@fixture-revision",
+            "picture_images_scale": 2.0,
+            "generate_picture_images": False,
+            "detected_pictures": 1,
+            "classified_pictures": 1,
+            "unresolved_picture_classifications": 0,
+            "picture_classification_predictions": 1,
+            "picture_classification_records": 1,
         },
         "visual_role_counts": {"figure": 1},
         "tools": [manifest.tools[0].model_dump(mode="json")],
@@ -473,6 +529,7 @@ def _fixtures() -> dict[str, dict[str, Any]]:
         "order-diagnostic.schema.json": diagnostic.model_dump(mode="json"),
         "page.schema.json": page.model_dump(mode="json"),
         "paragraph-assembly.schema.json": assembly.model_dump(mode="json"),
+        "picture-classification.schema.json": _picture_classification_fixture(),
         "process-result.schema.json": result.model_dump(mode="json"),
         "processing-report.schema.json": processing_report,
         "qa-report.schema.json": qa_report,
@@ -515,6 +572,10 @@ def test_all_v3_synthetic_artifacts_validate() -> None:
             lambda value: value["artifacts"][0].__setitem__("sha256", "bad"),
         ),
         ("paragraph-assembly.schema.json", lambda value: value.pop("segments")),
+        (
+            "picture-classification.schema.json",
+            lambda value: value.__setitem__("picture_classifications", []),
+        ),
         ("processing-report.schema.json", lambda value: value.pop("quality")),
     ],
 )
@@ -549,11 +610,106 @@ def test_v3_process_and_qa_readiness_invariants() -> None:
         _validate("qa-report.schema.json", report, schemas)
 
 
-def test_export_preserves_v1_and_v2_byte_for_byte() -> None:
-    retained = [
-        *SCHEMA_ROOT.glob("*.schema.json"),
-        *SCHEMA_ROOT.joinpath("v2").glob("*.schema.json"),
+def test_picture_classification_schema_and_optional_figure_metadata() -> None:
+    schemas = _schemas()
+    classification = copy.deepcopy(_fixtures()["picture-classification.schema.json"])
+    _validate("picture-classification.schema.json", classification, schemas)
+
+    current_figure = _canonical_figure_fixture()
+    old_figure = copy.deepcopy(current_figure)
+    old_figure.pop("picture_classifications", None)
+    old_figure.pop("picture_classification_ids", None)
+    for asset in old_figure["assets"]:
+        asset.pop("picture_classifications", None)
+        asset.pop("picture_classification_ids", None)
+    _validate("canonical-figure.schema.json", old_figure, schemas)
+
+    classified_figure = copy.deepcopy(current_figure)
+    prediction = copy.deepcopy(classification["picture_classifications"][0])
+    classified_figure["picture_classifications"] = [prediction]
+    classified_figure["picture_classification_ids"] = [classification["classification_id"]]
+    classified_figure["assets"][0]["picture_classifications"] = [prediction]
+    classified_figure["assets"][0]["picture_classification_ids"] = [
+        classification["classification_id"]
     ]
+    _validate("canonical-figure.schema.json", classified_figure, schemas)
+
+    invalid_reverse_link = copy.deepcopy(classified_figure)
+    invalid_reverse_link["picture_classification_ids"] = ["not-a-classification-id"]
+    with pytest.raises(ValidationError):
+        _validate("canonical-figure.schema.json", invalid_reverse_link, schemas)
+
+    invalid_origin = copy.deepcopy(classification)
+    invalid_origin["source_provenance"][0]["coordinate_origin"] = "BOTTOMLEFT"
+    with pytest.raises(ValidationError):
+        _validate("picture-classification.schema.json", invalid_origin, schemas)
+
+    invalid_charspan = copy.deepcopy(classification)
+    invalid_charspan["source_provenance"][0]["docling_charspan"] = [-1, 2]
+    with pytest.raises(ValidationError):
+        _validate("picture-classification.schema.json", invalid_charspan, schemas)
+
+    with pytest.raises(ValueError, match="docling_charspan end"):
+        PictureClassificationProvenanceRecord(
+            page_number=1,
+            coordinate_origin="TOPLEFT_PHYSICAL",
+            docling_charspan=(5, 4),
+        )
+
+
+def test_picture_classification_manifest_and_report_fields_are_additive() -> None:
+    schemas = _schemas()
+    fixtures = _fixtures()
+
+    current_manifest = copy.deepcopy(fixtures["manifest.schema.json"])
+    assert current_manifest["picture_classifications"] == (
+        "structured/picture_classifications.jsonl"
+    )
+    assert current_manifest["classified_picture_count"] == 0
+    assert current_manifest["unresolved_picture_classification_count"] == 0
+    _validate("manifest.schema.json", current_manifest, schemas)
+
+    old_manifest = copy.deepcopy(current_manifest)
+    for key in (
+        "picture_classifications",
+        "classified_picture_count",
+        "unresolved_picture_classification_count",
+    ):
+        old_manifest.pop(key)
+    _validate("manifest.schema.json", old_manifest, schemas)
+
+    current_report = copy.deepcopy(fixtures["processing-report.schema.json"])
+    _validate("processing-report.schema.json", current_report, schemas)
+    old_report = copy.deepcopy(current_report)
+    old_report.pop("picture_classification")
+    for key in (
+        "detected_pictures",
+        "classified_pictures",
+        "unresolved_picture_classifications",
+        "picture_classification_predictions",
+        "picture_classification_records",
+    ):
+        old_report["counts"].pop(key)
+    _validate("processing-report.schema.json", old_report, schemas)
+
+    missing_effective_model = copy.deepcopy(current_report)
+    missing_effective_model["picture_classification"]["effective"] = True
+    missing_effective_model["picture_classification"]["classifier_model_id"] = None
+    with pytest.raises(ValidationError):
+        _validate("processing-report.schema.json", missing_effective_model, schemas)
+
+    old_coverage = copy.deepcopy(fixtures["docling-coverage.schema.json"])
+    old_coverage.pop("enrichment_status", None)
+    old_coverage.pop("enrichments_complete", None)
+    _validate("docling-coverage.schema.json", old_coverage, schemas)
+
+
+def test_export_preserves_v1_and_v2_byte_for_byte() -> None:
+    retained_v1 = sorted(SCHEMA_ROOT.glob("*.schema.json"))
+    retained_v2 = sorted(SCHEMA_ROOT.joinpath("v2").glob("*.schema.json"))
+    assert retained_v1
+    assert retained_v2
+    retained = [*retained_v1, *retained_v2]
     before = {path: path.read_bytes() for path in retained}
     script = REPOSITORY_ROOT / "scripts" / "export_schemas.py"
 

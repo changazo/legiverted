@@ -20,6 +20,7 @@ from legiverted.models import (
     OrderDiagnosticRecord,
     PageRecord,
     ParagraphAssemblyRecord,
+    PictureClassificationRecord,
     ProcessingManifest,
     ProcessResult,
     ScopedQualityAssessment,
@@ -62,6 +63,7 @@ V3_MODEL_SCHEMAS: dict[str, type[BaseModel]] = {
     "order-diagnostic.schema.json": OrderDiagnosticRecord,
     "page.schema.json": PageRecord,
     "paragraph-assembly.schema.json": ParagraphAssemblyRecord,
+    "picture-classification.schema.json": PictureClassificationRecord,
     "process-result.schema.json": ProcessResult,
     "scoped-quality.schema.json": ScopedQualityAssessment,
     "semantic-block.schema.json": SemanticBlockRecord,
@@ -69,15 +71,22 @@ V3_MODEL_SCHEMAS: dict[str, type[BaseModel]] = {
     "text-block.schema.json": TextBlock,
     "vector-visual.schema.json": VectorVisualRecord,
 }
-V3_COPIED_V2_SCHEMAS = (
-    "canonical-figure.schema.json",
-    "canonical-table.schema.json",
-)
+V3_COPIED_V2_SCHEMAS = ("canonical-table.schema.json",)
 V3_CUSTOM_SCHEMAS = (
+    "canonical-figure.schema.json",
     "processing-report.schema.json",
     "qa-report.schema.json",
 )
 V3_SCHEMA_NAMES = tuple(sorted((*V3_MODEL_SCHEMAS, *V3_COPIED_V2_SCHEMAS, *V3_CUSTOM_SCHEMAS)))
+
+V3_OPTIONAL_MODEL_FIELDS: dict[str, set[str]] = {
+    "docling-coverage.schema.json": {"enrichment_status", "enrichments_complete"},
+    "manifest.schema.json": {
+        "classified_picture_count",
+        "unresolved_picture_classification_count",
+        "picture_classifications",
+    },
+}
 
 
 class SchemaExportError(RuntimeError):
@@ -114,6 +123,7 @@ def _set_numeric_bounds(schema: dict[str, Any]) -> None:
         "confidence",
         "coverage_ratio",
         "image_area_ratio",
+        "link_confidence",
         "page_area_ratio",
         "risk_score",
         "role_confidence",
@@ -151,7 +161,11 @@ def _model_schema(file_name: str, model: type[BaseModel]) -> dict[str, Any]:
     schema["$schema"] = DRAFT_2020_12
     schema["$id"] = f"{SCHEMA_ID_ROOT}/v3/{file_name}"
     schema["additionalProperties"] = False
-    schema["required"] = list(model.model_fields)
+    schema["required"] = [
+        name
+        for name in model.model_fields
+        if name not in V3_OPTIONAL_MODEL_FIELDS.get(file_name, set())
+    ]
     _tighten_model_objects(schema)
     _set_numeric_bounds(schema)
     properties = schema.get("properties")
@@ -212,6 +226,69 @@ def _model_schema(file_name: str, model: type[BaseModel]) -> dict[str, Any]:
             artifact_properties = artifact.get("properties", {})
             if isinstance(artifact_properties, dict):
                 artifact_properties.get("sha256", {}).update({"pattern": "^[0-9a-f]{64}$"})
+    elif file_name == "picture-classification.schema.json":
+        properties["classification_id"].update({"pattern": r"^PICCLS-P[0-9]{4}-[0-9]{4}$"})
+        properties["source_element_id"].update({"minLength": 1})
+        properties["source_provenance"].update({"minItems": 1})
+        properties["picture_classifications"].update({"minItems": 1})
+        schema["allOf"] = [
+            {
+                "if": {"properties": {"provenance_resolved": {"const": True}}},
+                "then": {
+                    "properties": {
+                        "raw_asset_id": {"type": "string", "minLength": 1},
+                        "raw_asset_link_method": {"not": {"const": "unresolved"}},
+                    }
+                },
+            }
+        ]
+    return schema
+
+
+def _picture_prediction_schema() -> dict[str, Any]:
+    return {
+        "additionalProperties": False,
+        "properties": {
+            "classification_label": {"type": "string", "minLength": 1},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "classifier_id": {"type": ["string", "null"]},
+        },
+        "required": ["classification_label", "confidence", "classifier_id"],
+        "type": "object",
+    }
+
+
+def _canonical_figure_v3_schema(schema_root: Path) -> dict[str, Any]:
+    """Extend only v3; the retained v2 contract remains byte-for-byte immutable."""
+
+    schema = copy.deepcopy(_load_object(schema_root / "v2" / "canonical-figure.schema.json"))
+    schema["$id"] = f"{SCHEMA_ID_ROOT}/v3/canonical-figure.schema.json"
+    definitions = schema.setdefault("$defs", {})
+    assert isinstance(definitions, dict)
+    definitions["picture_classification"] = _picture_prediction_schema()
+    classification_property = {
+        "type": "array",
+        "items": {"$ref": "#/$defs/picture_classification"},
+    }
+    classification_ids_property = {
+        "type": "array",
+        "items": {
+            "type": "string",
+            "pattern": r"^PICCLS-P[0-9]{4}-[0-9]{4}$",
+        },
+        "minItems": 1,
+        "uniqueItems": True,
+    }
+    properties = schema.get("properties")
+    assert isinstance(properties, dict)
+    properties["picture_classifications"] = copy.deepcopy(classification_property)
+    properties["picture_classification_ids"] = copy.deepcopy(classification_ids_property)
+    asset = definitions.get("asset")
+    assert isinstance(asset, dict)
+    asset_properties = asset.get("properties")
+    assert isinstance(asset_properties, dict)
+    asset_properties["picture_classifications"] = copy.deepcopy(classification_property)
+    asset_properties["picture_classification_ids"] = copy.deepcopy(classification_ids_property)
     return schema
 
 
@@ -354,6 +431,11 @@ def _processing_report_schema() -> dict[str, Any]:
             "notes",
             "references",
             "footnotes",
+            "detected_pictures",
+            "classified_pictures",
+            "unresolved_picture_classifications",
+            "picture_classification_predictions",
+            "picture_classification_records",
         )
     }
     return {
@@ -361,6 +443,31 @@ def _processing_report_schema() -> dict[str, Any]:
         "$id": f"{SCHEMA_ID_ROOT}/v3/processing-report.schema.json",
         "$schema": DRAFT_2020_12,
         "additionalProperties": False,
+        "allOf": [
+            {
+                "if": {
+                    "properties": {
+                        "picture_classification": {
+                            "properties": {"effective": {"const": True}},
+                            "required": ["effective"],
+                        }
+                    },
+                    "required": ["picture_classification"],
+                },
+                "then": {
+                    "properties": {
+                        "picture_classification": {
+                            "properties": {
+                                "classifier_model_id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+        ],
         "properties": {
             "schema_version": {"const": "3.0"},
             "document_id": {"type": "string", "minLength": 1},
@@ -401,13 +508,82 @@ def _processing_report_schema() -> dict[str, Any]:
                 "type": "object",
                 "additionalProperties": False,
                 "properties": count_properties,
-                "required": list(count_properties),
+                "required": [
+                    name
+                    for name in count_properties
+                    if name
+                    not in {
+                        "detected_pictures",
+                        "classified_pictures",
+                        "unresolved_picture_classifications",
+                        "picture_classification_predictions",
+                        "picture_classification_records",
+                    }
+                ],
             },
             "visual_role_counts": {
                 "type": "object",
                 "additionalProperties": {"type": "integer", "minimum": 0},
             },
             "tools": {"type": "array", "items": {"type": "object"}},
+            "picture_classification": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "configured": {"type": "boolean"},
+                    "docling_enabled": {"type": "boolean"},
+                    "requested": {"type": "boolean"},
+                    "enabled": {"type": "boolean"},
+                    "effective": {"type": "boolean"},
+                    "stage_status": {
+                        "enum": [
+                            "disabled",
+                            "unavailable",
+                            "success",
+                            "not_applicable",
+                            "failed",
+                            "unknown",
+                        ]
+                    },
+                    "classifier_model_id": {"type": ["string", "null"]},
+                    "picture_images_scale": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 4.0,
+                    },
+                    "generate_picture_images": {"const": False},
+                    "detected_pictures": {"type": "integer", "minimum": 0},
+                    "classified_pictures": {"type": "integer", "minimum": 0},
+                    "unresolved_picture_classifications": {
+                        "type": "integer",
+                        "minimum": 0,
+                    },
+                    "picture_classification_predictions": {
+                        "type": "integer",
+                        "minimum": 0,
+                    },
+                    "picture_classification_records": {
+                        "type": "integer",
+                        "minimum": 0,
+                    },
+                },
+                "required": [
+                    "configured",
+                    "docling_enabled",
+                    "requested",
+                    "enabled",
+                    "effective",
+                    "stage_status",
+                    "classifier_model_id",
+                    "picture_images_scale",
+                    "generate_picture_images",
+                    "detected_pictures",
+                    "classified_pictures",
+                    "unresolved_picture_classifications",
+                    "picture_classification_predictions",
+                    "picture_classification_records",
+                ],
+            },
             "quality": {"$ref": "#/$defs/quality"},
             "qa": {
                 "type": "object",
@@ -447,6 +623,7 @@ def _v3_schemas(schema_root: Path) -> dict[str, dict[str, Any]]:
         schema = copy.deepcopy(_load_object(schema_root / "v2" / file_name))
         schema["$id"] = f"{SCHEMA_ID_ROOT}/v3/{file_name}"
         schemas[file_name] = schema
+    schemas["canonical-figure.schema.json"] = _canonical_figure_v3_schema(schema_root)
     schemas["qa-report.schema.json"] = _qa_report_schema()
     schemas["processing-report.schema.json"] = _processing_report_schema()
     return schemas

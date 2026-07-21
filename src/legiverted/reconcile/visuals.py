@@ -72,6 +72,7 @@ class _Placement:
     drawing_count: int | None
     primitive_count: int | None
     text_line_overlap_count: int | None
+    picture_classifications: tuple[dict[str, Any], ...]
 
 
 @dataclass(frozen=True)
@@ -304,6 +305,13 @@ def _placements_from_asset(
         if isinstance(risk_flags_value, Sequence) and not isinstance(risk_flags_value, (str, bytes))
         else ()
     )
+    raw_classifications = asset.get("picture_classifications", ())
+    picture_classifications = (
+        tuple(dict(value) for value in raw_classifications if isinstance(value, Mapping))
+        if isinstance(raw_classifications, Sequence)
+        and not isinstance(raw_classifications, (str, bytes))
+        else ()
+    )
 
     def optional_int(field: str) -> int | None:
         value = asset.get(field)
@@ -369,6 +377,7 @@ def _placements_from_asset(
                 drawing_count=optional_int("drawing_count"),
                 primitive_count=optional_int("primitive_count"),
                 text_line_overlap_count=optional_int("text_line_overlap_count"),
+                picture_classifications=picture_classifications,
             )
         )
     return placements
@@ -429,6 +438,47 @@ def _is_logo_like(placement: _Placement, page_size: PageSize | None) -> bool:
         and placement.intrinsic_height is not None
         and max(placement.intrinsic_width, placement.intrinsic_height) <= 96
     )
+
+
+def _classification_furniture_reason(
+    placement: _Placement,
+    page_size: PageSize | None,
+) -> str | None:
+    """Use a negative classifier label only when geometry corroborates it."""
+
+    if placement.bbox is None or page_size is None:
+        return None
+    predictions = [
+        (
+            str(value.get("classification_label", value.get("class_name", ""))).casefold(),
+            float(value["confidence"]),
+        )
+        for value in placement.picture_classifications
+        if isinstance(value.get("confidence"), int | float)
+    ]
+    negative = [
+        (label, confidence)
+        for label, confidence in predictions
+        if label in {"logo", "icon", "signature", "stamp", "decorative", "decoration"}
+        and confidence >= 0.90
+    ]
+    if not negative:
+        return None
+    page_width, page_height = page_size
+    x0, y0, x1, y1 = placement.bbox
+    area_ratio = _area(placement.bbox) / max(page_width * page_height, 1.0)
+    near_edge = (
+        x0 <= page_width * 0.08
+        or y0 <= page_height * 0.10
+        or x1 >= page_width * 0.92
+        or y1 >= page_height * 0.90
+    )
+    compact = area_ratio <= 0.035
+    shallow = min(x1 - x0, y1 - y0) <= max(48.0, min(page_width, page_height) * 0.08)
+    if not (near_edge or compact or shallow):
+        return None
+    label, confidence = max(negative, key=lambda item: (item[1], item[0]))
+    return f"picture_classification_{label}_{confidence:.3f}_with_geometry"
 
 
 def _caption_similarity(left: str, right: str) -> float:
@@ -862,6 +912,29 @@ def canonicalize_figures(
         )
         for placement in placements
     }
+    classification_furniture: dict[str, str] = {}
+    for placement in placements:
+        match, _ambiguous = preliminary_matches[placement.placement_id]
+        reason = _classification_furniture_reason(
+            placement,
+            sizes.get(placement.page_number),
+        )
+        if reason is not None and match is None:
+            classification_furniture[placement.placement_id] = reason
+    # Classification belongs to the visual entity, not merely one extractor's
+    # crop. Propagate a geometry-corroborated negative label only across a
+    # deterministic same-page duplicate and never across a captioned asset.
+    for classified in placements:
+        if classified.placement_id not in classification_furniture:
+            continue
+        for duplicate in placements:
+            duplicate_match, _ambiguous = preliminary_matches[duplicate.placement_id]
+            if duplicate_match is not None or not _duplicate_pair(classified, duplicate):
+                continue
+            classification_furniture.setdefault(
+                duplicate.placement_id,
+                f"duplicate_of_{classified.placement_id}",
+            )
 
     for placement in placements:
         page_size = sizes.get(placement.page_number)
@@ -880,6 +953,13 @@ def canonicalize_figures(
             else None
         )
         if furniture_reason is not None:
+            unassigned.add(placement.asset_id)
+            continue
+        classification_furniture_reason = classification_furniture.get(placement.placement_id)
+        if classification_furniture_reason is not None and match is None:
+            # The raw asset and classifier provenance remain in the evidence
+            # and classification layers; this only withholds promotion to a
+            # canonical scholarly figure.
             unassigned.add(placement.asset_id)
             continue
         if _is_logo_like(placement, page_size):
@@ -1022,38 +1102,48 @@ def canonicalize_figures(
         for placement in sorted(
             group, key=lambda item: (item.source, item.asset_id, item.placement_id)
         ):
-            asset_rows.append(
-                {
-                    "asset_id": placement.asset_id,
-                    "placement_id": placement.placement_id,
-                    "source": placement.source,
-                    "page_number": placement.page_number,
-                    "bbox": list(placement.bbox) if placement.bbox else None,
-                    "path": placement.path,
-                    "sha256": placement.sha256,
-                    "perceptual_hash": placement.perceptual_hash,
-                }
-            )
-        canonical_figures.append(
-            {
-                "canonical_figure_id": figure_id,
-                "page_number": page_number,
-                "figure_number": _figure_number(best_match.caption.text) if best_match else None,
-                "caption": best_match.caption.text if best_match else None,
-                "caption_id": best_match.caption.caption_id if best_match else None,
-                "caption_bbox": list(best_match.caption.bbox)
-                if best_match and best_match.caption.bbox
-                else None,
-                "caption_association_method": association_method,
-                "bbox": list(_union_bbox(boxes)) if boxes else None,
-                "asset_ids": sorted({placement.asset_id for placement in group}),
-                "source_extractors": sources,
-                "assets": asset_rows,
-                "panel_count": panel_count,
-                "is_multi_panel": panel_count > 1,
-                "confidence": round(confidence, 4),
+            asset_row = {
+                "asset_id": placement.asset_id,
+                "placement_id": placement.placement_id,
+                "source": placement.source,
+                "page_number": placement.page_number,
+                "bbox": list(placement.bbox) if placement.bbox else None,
+                "path": placement.path,
+                "sha256": placement.sha256,
+                "perceptual_hash": placement.perceptual_hash,
             }
-        )
+            if placement.picture_classifications:
+                asset_row["picture_classifications"] = list(placement.picture_classifications)
+            asset_rows.append(asset_row)
+        figure_row = {
+            "canonical_figure_id": figure_id,
+            "page_number": page_number,
+            "figure_number": _figure_number(best_match.caption.text) if best_match else None,
+            "caption": best_match.caption.text if best_match else None,
+            "caption_id": best_match.caption.caption_id if best_match else None,
+            "caption_bbox": list(best_match.caption.bbox)
+            if best_match and best_match.caption.bbox
+            else None,
+            "caption_association_method": association_method,
+            "bbox": list(_union_bbox(boxes)) if boxes else None,
+            "asset_ids": sorted({placement.asset_id for placement in group}),
+            "source_extractors": sources,
+            "assets": asset_rows,
+            "panel_count": panel_count,
+            "is_multi_panel": panel_count > 1,
+            "confidence": round(confidence, 4),
+        }
+        figure_classifications = [
+            classification
+            for placement in sorted(
+                group,
+                key=lambda item: (item.source, item.asset_id, item.placement_id),
+            )
+            for classification in placement.picture_classifications
+        ]
+        if figure_classifications:
+            figure_row["picture_classifications"] = figure_classifications
+        canonical_figures.append(figure_row)
         if best_match is None:
             issues.append(
                 _issue(

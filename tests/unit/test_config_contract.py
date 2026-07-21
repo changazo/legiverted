@@ -37,6 +37,21 @@ def test_repository_and_packaged_profiles_are_exact_mirrors_and_validate() -> No
         )
 
 
+def test_docling_enrichment_profile_defaults_are_conservative_and_explicit() -> None:
+    expected_enabled = {
+        "fast": False,
+        "standard": False,
+        "academic": True,
+        "strict-citation": True,
+    }
+    for profile, enrichments_enabled in expected_enabled.items():
+        config = load_profile(profile).docling
+        assert config.classify_pictures is enrichments_enabled
+        assert config.picture_images_scale == pytest.approx(2.0)
+        assert config.page_batch_size == 1
+        assert config.cache_enabled is True
+
+
 def test_every_checked_in_yaml_is_parseable_and_known_to_the_config_model() -> None:
     paths = sorted(CONFIG_ROOT.glob("*.yaml"))
     paths.extend(sorted(PACKAGED_ROOT.glob("*.yaml")))
@@ -52,6 +67,9 @@ def test_every_checked_in_yaml_is_parseable_and_known_to_the_config_model() -> N
         {"semnatic": {"enabled": False}},
         {"semantic": {"minimum_page_order_confidnce": 0.9}},
         {"ocr": {"raster_min_confidnce": 90}},
+        {"docling": {"enrich_formula": True}},
+        {"docling": {"enrich_formulas": True}},
+        {"docling": {"enrich_code": True}},
         {"qa": {"unknown_policy": True}},
     ],
 )
@@ -68,6 +86,8 @@ def test_unknown_configuration_keys_fail_loudly(malformed: dict[str, object]) ->
         {"ocr": {"languages": []}},
         {"ocr": {"raster_min_confidence": 101}},
         {"docling": {"page_batch_size": 0}},
+        {"docling": {"picture_images_scale": 0.1}},
+        {"docling": {"picture_images_scale": 5.0}},
         {"semantic": {"minimum_docling_mapping_ratio": 1.1}},
         {"grobid": {"timeout_seconds": 0}},
     ],

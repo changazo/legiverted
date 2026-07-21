@@ -1,6 +1,6 @@
 # Reproducibility
 
-Legiverted's default pipeline is local, deterministic, non-interactive, and scriptable. It does not use an LLM, generative AI API, hosted inference service, API key, cloud OCR, or cloud document-processing dependency.
+Legiverted's default pipeline is local, deterministic, non-interactive, and scriptable. It does not use an LLM, VLM, generative AI API, hosted inference service, API key, cloud OCR, or cloud document-processing dependency. Its optional Docling picture classifier is local and non-generative.
 
 ## What to preserve
 
@@ -13,7 +13,7 @@ A reproducible run requires more than repository source. Preserve:
 - selected profile and override YAML;
 - complete resolved configuration from the manifest;
 - Python, platform, PyMuPDF, pypdf, Docling, OCR, and GROBID versions;
-- Docling's requested range, batches, item provenance, reliable/unreliable pages, configuration, cache key, and local model artifacts;
+- Docling's requested range, batches, item provenance, reliable/unreliable pages, resolved picture-classification settings, classifier repository/revision, configuration, cache key/hit, and local classifier artifacts;
 - GROBID image tag or digest;
 - OCR language packs, executable versions, preprocessing, attempted/selected PSMs, selection evidence, OCR algorithm revision, and cache key;
 - operating system, CPU architecture, and relevant rendering/font environment.
@@ -30,9 +30,9 @@ The invariant evidence layer contains:
 - spans, geometry, fonts, and physical order;
 - page renders and source-linked assets.
 
-The reconciled semantic and retrieval layers are deterministic for fixed source bytes, code revision, dependency/model versions, platform, and configuration. They include semantic mappings, order diagnostics, block roles, OCR regions, vector visuals, canonical figures/tables, typed notes, cross-page assemblies, semantic corpora, chunks, and scoped QA.
+The reconciled semantic and retrieval layers are deterministic for fixed source bytes, code revision, dependency/classifier versions, platform, and configuration. They include semantic mappings, order diagnostics, block roles, OCR regions, vector visuals, picture classifications, canonical figures/tables, typed notes, cross-page assemblies, semantic corpora, chunks, and scoped QA.
 
-Rendering, OCR, and local model output can vary across operating systems, font backends, dependency versions, CPU instructions, or model artifact revisions. Reproducibility therefore has two levels:
+Rendering, OCR, and local classifier output can vary across operating systems, font backends, dependency versions, CPU instructions, or classifier artifact revisions. Reproducibility therefore has two levels:
 
 1. **Evidence reproducibility:** identical source hash, physical pages, native records, and provenance.
 2. **Semantic reproducibility:** identical locked environment, local artifacts, configuration, reconciliation records, quality issues, and retrieval output.
@@ -43,7 +43,7 @@ Never substitute normalized, OCR-derived, reordered, or assembled text when comp
 
 Docling and region OCR use local content-addressed caches when enabled. Cache hits are valid only when the source content and every output-affecting setting match.
 
-The Docling key includes source identity, Docling version, requested page range/batching, and conversion configuration. Coverage records retain the key/hit and reliable/unreliable page lists; a cached return is still subject to the same full-range provenance checks.
+The Docling key includes source identity, Docling version, requested page range/batching, `classify_pictures`, `picture_images_scale`, the immutable classifier snapshot revision, resolved model settings, and the complete conversion configuration. Changing classification enablement, image scale, model revision, or any other output-affecting option invalidates reuse. Coverage records retain the key/hit, stage audit, and reliable/unreliable page lists; a cached return is still subject to the same full-range and classification-provenance checks. Complete Docling outputs are cached only after successful, complete processing.
 
 The OCR key includes the source crop/image bytes, engine/version, languages, configured and retry PSMs, preprocessing configuration, and OCR algorithm revision. OCR records persist the content key and hit status, not a machine-local cache path. Disabling word boxes changes the persisted representation; changing preprocessing or recognition settings prevents reuse of an incompatible result.
 
@@ -59,11 +59,11 @@ The source hash remains the stable document identity anchor. Semantic IDs can le
 
 1. Pin a Git commit and Legiverted version.
 2. Generate and archive `uv.lock`, then install with `uv sync --frozen`.
-3. Preload and identify Docling model artifacts before offline execution.
+3. Preload and identify Docling layout/table and picture-classifier artifacts before offline execution.
 4. Pin the local GROBID image by digest and keep metadata consolidation disabled unless intentionally enabled.
 5. Record Tesseract/OCRmyPDF versions and installed language packs.
 6. Run in a controlled container or reproducible host image when byte-level derived-output comparison matters.
-7. Archive the original PDF/hash, selected profile, override YAML, manifest, processing report, Docling coverage, QA report, artifact registry, schemas, and full output directory.
+7. Archive the original PDF/hash, selected profile, override YAML, manifest, processing report, Docling coverage, picture classifications, QA report, artifact registry, schemas, and full output directory.
 8. Validate registry hashes and all schema-bound artifacts.
 9. Compare mappings, diagnostics, scoped quality, and issue codes—not only file counts.
 10. Inspect representative pages with the read-only CLI:
@@ -81,7 +81,7 @@ Manual regression currently uses a local suite of seven non-redistributable PDFs
 
 ## Network boundary
 
-Document content requires no hosted service. Potential network activity is limited to dependency/container installation, initial acquisition of local Docling model artifacts, or a user-configured nonlocal GROBID URL. The bundled GROBID setup is local and disables bibliographic consolidation by default.
+Document content requires no hosted service. Potential network activity is limited to dependency/container installation, initial acquisition of local Docling layout/table/classifier artifacts, or a user-configured nonlocal GROBID URL. The bundled GROBID setup is local and disables bibliographic consolidation by default. Docling remote services and external plugins are disabled. Legiverted uses a restricted pipeline that does not construct formula/code, picture-description, or generative chart stages; formula/code flags remain forced `false` and are not configurable in v0.4.0.
 
 For strict offline operation:
 

@@ -7,6 +7,10 @@ ocr:
 docling:
   enabled: true
   required: false
+  page_batch_size: 1
+  cache_enabled: true
+  classify_pictures: true
+  picture_images_scale: 2.0
 semantic:
   enabled: true
   prefer_docling: true
