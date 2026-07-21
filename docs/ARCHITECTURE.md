@@ -1,6 +1,6 @@
 # Architecture
 
-Legiverted 0.3.0 is a local, deterministic PDF-processing pipeline. It has no LLM feature, generative API, hosted inference service, cloud OCR, API key, or cloud document-processing path. Docling, OCRmyPDF, Tesseract, and GROBID are optional local components.
+Legiverted 0.3.1 is a local, deterministic PDF-processing pipeline. It has no LLM feature, generative API, hosted inference service, cloud OCR, API key, or cloud document-processing path. Docling, OCRmyPDF, Tesseract, and GROBID are optional local components.
 
 ## Design principles
 
@@ -92,7 +92,7 @@ The source hierarchy is:
 
 The fallback segments the page around full-width interruptions before ordering columns within each region. This represents titles, author blocks, full-width headings, spanning figures/tables, captions, footnotes, headers, footers, sidebars, and side stamps without a page-wide “all left, then all right” shortcut.
 
-`structured/order_diagnostics.jsonl` explains page-local transitions with region/column identifiers, related mappings, confidence, and reason. Unresolved mappings or suspicious transitions feed the reading-order QA risk rather than silently certifying a page.
+`structured/order_diagnostics.jsonl` explains page-local transitions with region/column identifiers, related mappings, confidence, and reason. Docling candidates must preserve region sequence, forward column progression, and vertical order inside each column. Auxiliary affiliation, caption, and footnote bands are segmented from body-column diagnostics. Only unresolved native retrieval order, low page confidence, or a concrete suspicious transition feeds reading-order QA; other unmatched enrichment remains visible in mapping metrics without silently certifying or automatically rejecting a page.
 
 ### Roles and furniture
 
@@ -110,21 +110,21 @@ A converter return without an exception is not enough. Optional incomplete cover
 
 Raster-risk detection operates at page and region level, so a native caption cannot mask substantial text inside a screenshot. It considers image area, native-text density and overlap, visually occupied area, and screenshot/document-like geometry.
 
-When local Tesseract is available, the selected crop is deterministically preprocessed and OCR output is stored separately in `structured/ocr_regions.jsonl`. Records include page, bounding box, source asset/render and hash, engine/version, languages, parameters, confidence, cache key/hit, preprocessing, text, and optional word-level text/confidence/page-coordinate boxes. The cache key incorporates source-image bytes and every output-affecting OCR setting.
+When local Tesseract is available, the selected crop is deterministically preprocessed and OCR output is stored separately in `structured/ocr_regions.jsonl`. A weak configured attempt triggers a deterministic, aspect-aware retry set. Selection combines confidence, coverage, and text consensus and cannot promote a divergent result by lowering the configured threshold. Records include every attempt summary, selected PSM/reason/score, page, bounding box, source asset/render and hash, engine/version, languages, parameters, confidence, cache key/hit, preprocessing, text, and optional word-level text/confidence/page-coordinate boxes. The cache key incorporates source-image bytes, the OCR algorithm revision, and every output-affecting setting.
 
-Unavailable, failed, or low-confidence OCR preserves the risk region, emits `RASTER_TEXT_RISK`, and lowers extraction/citation readiness. OCR never overwrites native text.
+`outcome`, `usable_for_semantics`, and `residual_risk` distinguish successful derived text, text already represented by overlapping native evidence, low confidence, no text, disabled OCR, and an unavailable engine. Unavailable, failed, or low-confidence OCR preserves the risk region, emits `RASTER_TEXT_RISK`, and lowers extraction/citation readiness. OCR never overwrites or duplicates native text.
 
 ### Vector visuals
 
 PyMuPDF drawing primitives are grouped deterministically into vector-visual regions. `structured/vector_visuals.jsonl` records page geometry, drawing and primitive counts, text overlap, confidence, risk flags, and source. These records help distinguish text inside charts, diagrams, advertisements, or other drawing-heavy regions from ordinary body prose.
 
-Vector-visual regions are separate from embedded raster assets and canonical scholarly figures. Detection does not reconstruct arbitrary vector graphics or certify their meaning; ambiguous regions remain inspectable and may carry quality warnings.
+Vector-visual regions are separate from embedded raster assets and canonical scholarly figures. Detection does not reconstruct arbitrary vector graphics or certify their meaning; ambiguous regions remain inspectable and may carry quality warnings. Confident page-edge branding and promotional regions retain their geometry and drawing provenance with `LIKELY_PAGE_FURNITURE`, but are excluded from the canonical scholarly-figure inventory.
 
 ### Figures and tables
 
 Raw visual assets are not scholarly-figure counts. Canonicalization retains all source assets while reconciling duplicates and shared-caption panels using page, geometry, image/perceptual hashes, figure number, caption relationships, orientation, distance, and extractor provenance. Manifests therefore distinguish `visual_asset_count` from `canonical_figure_count`.
 
-Canonical tables preserve caption, page/geometry, source provenance, cell grid, crop, confidence, and warnings. Bundles contain JSON, Markdown, HTML with row/column spans, and CSV only when rectangular and lossless. Semantic corpora contain anchors to canonical tables.
+Canonical tables preserve caption, page/geometry, source provenance, cell grid, crop, confidence, and warnings. Bundles contain JSON, Markdown, HTML with row/column spans, and CSV only when rectangular and lossless. Semantic corpora contain anchors to canonical tables. Spatial caption recovery rejects narrative references and figure captions; unresolved table captions carry `TABLE_CAPTION_ASSOCIATION_RISK` even when the grid itself is valid.
 
 ### Notes and continuations
 

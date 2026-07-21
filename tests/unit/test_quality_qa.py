@@ -115,3 +115,45 @@ def test_quality_qa_reports_semantic_extraction_and_privacy_risks(tmp_path: Path
     assert not quality.extraction_complete
     assert not quality.semantic_order_reliable
     assert not quality.citation_ready
+
+
+def test_structured_table_without_caption_blocks_only_citation(tmp_path: Path) -> None:
+    page = PageRecord(
+        page_index=0,
+        page_number=1,
+        width=600,
+        height=800,
+        raw_text="Table body",
+        normalized_text="Table body",
+        semantic_text="Table body",
+        semantic_order_source="native_single_column",
+        semantic_order_confidence=0.95,
+        character_count=10,
+    )
+    corpus = tmp_path / "semantic.txt"
+    corpus.write_text(
+        "<<<PDF_PAGE_START page=1>>>\nTable body\n<<<PDF_PAGE_END page=1>>>\n",
+        encoding="utf-8",
+    )
+    table = CanonicalTableRecord(
+        table_id="TAB-P0001-001",
+        page_number=1,
+        cells=[["header"], ["value"]],
+        warnings=["TABLE_CAPTION_ASSOCIATION_RISK"],
+    )
+
+    issues = validate_outputs(
+        expected_page_count=1,
+        pages=[page],
+        chunks=[],
+        primary_corpus=corpus,
+        config=QAConfig(require_complete_provenance=False),
+        canonical_tables=[table],
+    )
+
+    assert [issue.code for issue in issues] == ["TABLE_CAPTION_ASSOCIATION_RISK"]
+    quality = derive_quality_summary(issues)
+    assert quality.structurally_valid is True
+    assert quality.extraction_complete is True
+    assert quality.semantic_order_reliable is True
+    assert quality.citation_ready is False

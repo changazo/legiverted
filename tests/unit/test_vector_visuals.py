@@ -77,6 +77,28 @@ def _write_decorations(path: Path) -> None:
     document.close()
 
 
+def _write_edge_furniture(path: Path) -> None:
+    document = pymupdf.open()
+    first_page = document.new_page(width=612, height=792)
+    first_page.draw_rect(pymupdf.Rect(45, 40, 567, 110), width=1.0)
+    for index in range(12):
+        x0 = 48 + index * 42
+        first_page.draw_rect(pymupdf.Rect(x0, 46, x0 + 34, 104), width=0.5)
+    first_page.insert_text((80, 82), "Regular Article - Open Access Journal", fontsize=12)
+
+    last_page = document.new_page(width=612, height=792)
+    for row in range(12):
+        shape = last_page.new_shape()
+        y = 600 + row * 12
+        for segment in range(40):
+            x = 260 + segment * 5
+            shape.draw_line((x, y), (x + 4, y + (segment % 2) * 4))
+        shape.finish(width=0.6)
+        shape.commit()
+    document.save(path)
+    document.close()
+
+
 def test_detects_vector_chart_with_rotated_text(tmp_path: Path) -> None:
     pdf_path = tmp_path / "vector-chart.pdf"
     _write_vector_chart(pdf_path)
@@ -119,3 +141,19 @@ def test_vector_visual_ids_are_stable_across_reopens(tmp_path: Path) -> None:
     assert first == second
     assert len(first) == 1
     assert re.fullmatch(r"VEC-P0007-[0-9a-f]{16}", first[0]["vector_visual_id"])
+
+
+def test_retains_edge_furniture_as_low_confidence_vector_evidence(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "edge-furniture.pdf"
+    _write_edge_furniture(pdf_path)
+
+    with pymupdf.open(pdf_path) as document:
+        banner_records = detect_vector_visual_regions(document[0], page_number=1)
+        promotion_records = detect_vector_visual_regions(document[1], page_number=2)
+
+    assert len(banner_records) == 1
+    assert "LIKELY_PAGE_FURNITURE" in banner_records[0]["risk_flags"]
+    assert banner_records[0]["confidence"] == 0.55
+    assert len(promotion_records) == 1
+    assert "LIKELY_PAGE_FURNITURE" in promotion_records[0]["risk_flags"]
+    assert promotion_records[0]["confidence"] == 0.55

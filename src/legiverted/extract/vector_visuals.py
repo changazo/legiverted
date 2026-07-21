@@ -3,11 +3,18 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
 import pymupdf
+
+_FURNITURE_TEXT_RE = re.compile(
+    r"\b(?:open\s+access|regular\s+article|crossmark|copyright|"
+    r"submit\s+(?:your\s+)?(?:manuscript|article)|publisher|journal)\b",
+    re.IGNORECASE,
+)
 
 
 class VectorVisualRecord(TypedDict):
@@ -60,6 +67,7 @@ class _Drawing:
 class _TextLine:
     bbox: tuple[float, float, float, float]
     rotated: bool
+    text: str
 
 
 def _rounded_bbox(bbox: tuple[float, float, float, float]) -> list[float]:
@@ -176,7 +184,13 @@ def _extract_text_lines(page: pymupdf.Page) -> list[_TextLine]:
             else:
                 dx, dy = 1.0, 0.0
             rotated = abs(dx - 1.0) > 0.02 or abs(dy) > 0.02
-            lines.append(_TextLine(bbox=bbox, rotated=rotated))
+            spans = line.get("spans", [])
+            text = " ".join(
+                str(span.get("text", "")).strip()
+                for span in spans
+                if isinstance(span, dict) and str(span.get("text", "")).strip()
+            )
+            lines.append(_TextLine(bbox=bbox, rotated=rotated, text=text))
     return lines
 
 
@@ -318,6 +332,51 @@ def _stable_id(
     return f"VEC-P{page_number:04d}-{digest}"
 
 
+def _likely_page_furniture(
+    *,
+    page_number: int,
+    page_bbox: tuple[float, float, float, float],
+    bbox: tuple[float, float, float, float],
+    primitive_count: int,
+    drawing_count: int,
+    overlapping_lines: list[_TextLine],
+    rotated_count: int,
+) -> bool:
+    """Identify edge-zone editorial/promotional vector furniture.
+
+    The candidate is still emitted, with its geometry and drawing provenance,
+    but downstream canonicalization can keep it out of the scholarly figure
+    inventory.  Signals deliberately combine page zone with either explicit
+    furniture vocabulary or outline-heavy, text-free promotional artwork.
+    """
+
+    page_width = page_bbox[2] - page_bbox[0]
+    page_height = page_bbox[3] - page_bbox[1]
+    width_ratio = (bbox[2] - bbox[0]) / max(page_width, 1.0)
+    height_ratio = (bbox[3] - bbox[1]) / max(page_height, 1.0)
+    top_ratio = (bbox[1] - page_bbox[1]) / max(page_height, 1.0)
+    bottom_ratio = (bbox[3] - page_bbox[1]) / max(page_height, 1.0)
+    text = " ".join(line.text for line in overlapping_lines if line.text)
+    top_editorial_banner = (
+        page_number == 1
+        and top_ratio <= 0.12
+        and bottom_ratio <= 0.19
+        and width_ratio >= 0.55
+        and height_ratio <= 0.12
+        and rotated_count == 0
+        and bool(_FURNITURE_TEXT_RE.search(text))
+    )
+    average_primitives = primitive_count / max(drawing_count, 1)
+    bottom_outlined_promotion = (
+        top_ratio >= 0.65
+        and bottom_ratio >= 0.90
+        and not overlapping_lines
+        and drawing_count >= 8
+        and average_primitives >= 32.0
+    )
+    return top_editorial_banner or bottom_outlined_promotion
+
+
 def detect_vector_visual_regions(
     page: pymupdf.Page,
     *,
@@ -404,6 +463,20 @@ def detect_vector_visual_regions(
             aspect_ratio=aspect_ratio,
         )
 
+        likely_furniture = _likely_page_furniture(
+            page_number=page_number,
+            page_bbox=page_bbox,
+            bbox=bbox,
+            primitive_count=primitive_count,
+            drawing_count=drawing_count,
+            overlapping_lines=overlapping_lines,
+            rotated_count=rotated_count,
+        )
+        if likely_furniture:
+            # Pipeline labels sub-0.58 candidates as decorative.  Keep a small
+            # margin below that contract while retaining the raw record.
+            confidence = min(confidence, 0.55)
+
         risk_flags: list[str] = []
         if rotated_count:
             risk_flags.append("ROTATED_TEXT_OVERLAP")
@@ -424,6 +497,8 @@ def detect_vector_visual_regions(
             risk_flags.append("PAGE_EDGE_PROXIMITY")
         if confidence < 0.65:
             risk_flags.append("LOW_CONFIDENCE_VECTOR_REGION")
+        if likely_furniture:
+            risk_flags.append("LIKELY_PAGE_FURNITURE")
 
         records.append(
             VectorVisualRecord(

@@ -75,6 +75,28 @@ DEFAULT_FURNITURE_ROLES: frozenset[BlockRole] = frozenset(
     {"header", "footer", "page_number", "stamp", "advertisement"}
 )
 
+# These records remain auditable semantic/evidence records, but their placement
+# must not be mistaken for a body-column reversal.  Notes and captions are
+# commonly deferred around a figure or the page foot while the article body
+# itself remains strictly left-to-right.
+_AUXILIARY_ORDER_ROLES: frozenset[BlockRole] = frozenset(
+    {
+        "author",
+        "byline",
+        "affiliation",
+        "caption",
+        "table_text",
+        "figure_text",
+        "footnote",
+        "header",
+        "footer",
+        "page_number",
+        "sidebar",
+        "stamp",
+        "advertisement",
+    }
+)
+
 _PAGE_NUMBER_RE = re.compile(r"^(?:\d{1,7}|[ivxlcdm]{1,12})$", re.IGNORECASE)
 _CAPTION_RE = re.compile(
     r"^(?:fig(?:ure)?|table|scheme|box|algorithm)\b\s*(?:[.:]|\d|[ivxlcdm]+\b)",
@@ -786,8 +808,12 @@ def _detect_column_split(blocks: Sequence[TextBlock], page_width: float) -> _Spl
         center_separation = (right_center - left_center) / max(page_width, 1.0)
         if center_separation < 0.22:
             continue
-        left_edge = max(block.bbox.x1 for block in left)
-        right_edge = min(block.bbox.x0 for block in right)
+        # Extreme edges are unstable when a normal paragraph protrudes a few
+        # points into the gutter or a short heading sits near it.  Median inner
+        # edges recover the recurring column boundary while preserving the
+        # actual boxes for subsequent bridge detection and provenance.
+        left_edge = median(block.bbox.x1 for block in left)
+        right_edge = median(block.bbox.x0 for block in right)
         split_x = (
             (left_edge + right_edge) / 2.0
             if right_edge > left_edge
@@ -968,13 +994,23 @@ def _semantic_geometry(
             return
 
         bridge_margin = page_width * 0.025
-        bridges = [
-            block
-            for block in region_blocks
-            if block.bbox.x0 < split.x - bridge_margin
-            and block.bbox.x1 > split.x + bridge_margin
-            and _box_width(block) >= page_width * 0.38
-        ]
+
+        def spans_gutter(block: TextBlock) -> bool:
+            width = _box_width(block)
+            left_penetration = split.x - block.bbox.x0
+            right_penetration = block.bbox.x1 - split.x
+            # A genuine separator occupies a meaningful portion of both
+            # columns.  A long column paragraph may overshoot the inferred
+            # gutter slightly; proportional bilateral penetration prevents it
+            # from fragmenting the entire page into vertical bands.
+            required_penetration = max(bridge_margin, width * 0.12)
+            return (
+                left_penetration >= required_penetration
+                and right_penetration >= required_penetration
+                and width >= page_width * 0.38
+            )
+
+        bridges = [block for block in region_blocks if spans_gutter(block)]
         if not bridges or depth >= 5:
             add_region(region_blocks, columns=2, split=split, force_fallback=True)
             return
@@ -1125,9 +1161,14 @@ def _insert_unmatched_geometrically(
     return ordered
 
 
-def _column_transition_count(items: Sequence[_PlacedBlock]) -> int:
+def _column_transition_count(
+    items: Sequence[_PlacedBlock],
+    roles: Mapping[str, BlockRole] | None = None,
+) -> int:
     labels_by_region: dict[str, list[int]] = defaultdict(list)
     for item in items:
+        if roles is not None and roles.get(item.block.block_id) in _AUXILIARY_ORDER_ROLES:
+            continue
         if item.column_index is not None and item.column_index in {0, 1}:
             labels_by_region[item.region_id].append(item.column_index)
     return sum(
@@ -1137,9 +1178,14 @@ def _column_transition_count(items: Sequence[_PlacedBlock]) -> int:
     )
 
 
-def _has_forward_column_sequence(items: Sequence[_PlacedBlock]) -> bool:
+def _has_forward_column_sequence(
+    items: Sequence[_PlacedBlock],
+    roles: Mapping[str, BlockRole] | None = None,
+) -> bool:
     labels_by_region: dict[str, list[int]] = defaultdict(list)
     for item in items:
+        if roles is not None and roles.get(item.block.block_id) in _AUXILIARY_ORDER_ROLES:
+            continue
         if item.column_index in {0, 1}:
             labels = labels_by_region[item.region_id]
             if not labels or labels[-1] != item.column_index:
@@ -1147,11 +1193,50 @@ def _has_forward_column_sequence(items: Sequence[_PlacedBlock]) -> bool:
     return all(labels in ([0], [1], [0, 1]) for labels in labels_by_region.values())
 
 
+def _has_forward_region_sequence(
+    candidate: Sequence[_PlacedBlock],
+    geometric: Sequence[_PlacedBlock],
+) -> bool:
+    """Reject Docling candidates that reverse or re-enter vertical regions."""
+
+    expected_order: dict[str, int] = {}
+    for item in geometric:
+        expected_order.setdefault(item.region_id, len(expected_order))
+    compressed: list[str] = []
+    for item in candidate:
+        if not compressed or compressed[-1] != item.region_id:
+            compressed.append(item.region_id)
+    positions = [expected_order[region_id] for region_id in compressed]
+    return len(positions) == len(set(positions)) and positions == sorted(positions)
+
+
+def _has_monotonic_within_column_order(
+    candidate: Sequence[_PlacedBlock],
+    geometric: Sequence[_PlacedBlock],
+    roles: Mapping[str, BlockRole],
+) -> bool:
+    """Require Docling to preserve top-down order inside every body column."""
+
+    expected_positions = {item.block.block_id: index for index, item in enumerate(geometric)}
+    positions_by_column: dict[tuple[str, int], list[int]] = defaultdict(list)
+    for item in candidate:
+        if roles.get(item.block.block_id) in _AUXILIARY_ORDER_ROLES:
+            continue
+        if item.column_index not in {0, 1}:
+            continue
+        positions_by_column[(item.region_id, item.column_index)].append(
+            expected_positions[item.block.block_id]
+        )
+    return all(positions == sorted(positions) for positions in positions_by_column.values())
+
+
 def _physical_column_transition_count(
-    blocks: Sequence[TextBlock], placements: Mapping[str, _PlacedBlock]
+    blocks: Sequence[TextBlock],
+    placements: Mapping[str, _PlacedBlock],
+    roles: Mapping[str, BlockRole] | None = None,
 ) -> int:
     physical = [placements[block.block_id] for block in blocks if block.block_id in placements]
-    return _column_transition_count(physical)
+    return _column_transition_count(physical, roles)
 
 
 def reconcile_page(
@@ -1203,8 +1288,19 @@ def reconcile_page(
     content_blocks = [
         block for block in blocks if preliminary_roles.get(block.block_id) not in furniture_roles
     ]
-    mapped_content_count = sum(block.block_id in matches for block in content_blocks)
-    mapping_ratio = mapped_content_count / len(content_blocks) if content_blocks else 1.0
+    order_content_blocks = [
+        block
+        for block in content_blocks
+        if preliminary_roles.get(block.block_id) not in _AUXILIARY_ORDER_ROLES
+    ]
+    reliably_mapped_content_count = sum(
+        block.block_id in matches
+        and max(score for _element, score in matches[block.block_id]) >= min_block_order_confidence
+        for block in order_content_blocks
+    )
+    mapping_ratio = (
+        reliably_mapped_content_count / len(order_content_blocks) if order_content_blocks else 1.0
+    )
     docling_eligible = (
         bool(page_elements)
         and docling_page_complete
@@ -1212,11 +1308,18 @@ def reconcile_page(
         and mapping_ratio >= min_docling_mapping_ratio
     )
     docling_candidate = _insert_unmatched_geometrically(geometric, matches)
-    geometric_transitions = _column_transition_count(geometric)
-    docling_candidate_transitions = _column_transition_count(docling_candidate)
-    docling_candidate_forward = _has_forward_column_sequence(docling_candidate)
+    geometric_transitions = _column_transition_count(geometric, preliminary_roles)
+    docling_candidate_transitions = _column_transition_count(docling_candidate, preliminary_roles)
+    docling_candidate_forward = _has_forward_column_sequence(docling_candidate, preliminary_roles)
+    docling_candidate_regions_forward = _has_forward_region_sequence(docling_candidate, geometric)
+    docling_candidate_columns_monotonic = _has_monotonic_within_column_order(
+        docling_candidate, geometric, preliminary_roles
+    )
     docling_layout_consistent = (
-        docling_candidate_transitions <= geometric_transitions and docling_candidate_forward
+        docling_candidate_transitions <= geometric_transitions
+        and docling_candidate_forward
+        and docling_candidate_regions_forward
+        and docling_candidate_columns_monotonic
     )
     use_docling = docling_eligible and docling_layout_consistent
     if not page_elements:
@@ -1229,6 +1332,10 @@ def reconcile_page(
         docling_rejection_reason = "mapping_ratio_below_threshold"
     elif not docling_candidate_forward:
         docling_rejection_reason = "candidate_reverses_or_reenters_columns"
+    elif not docling_candidate_regions_forward:
+        docling_rejection_reason = "candidate_reorders_regions"
+    elif not docling_candidate_columns_monotonic:
+        docling_rejection_reason = "candidate_reorders_within_column"
     elif not docling_layout_consistent:
         docling_rejection_reason = "candidate_increases_column_transitions"
     else:
@@ -1271,14 +1378,20 @@ def reconcile_page(
         block_matches = matches.get(item.block.block_id, [])
         if use_docling and block_matches:
             source: SemanticOrderSource = "docling"
-            best_mapping_score = max(score * element.confidence for element, score in block_matches)
+            # Mapping totals already include Docling element confidence.
+            best_mapping_score = max(score for _element, score in block_matches)
             confidence = min(0.99, 0.72 + best_mapping_score * 0.27)
         else:
             source = item.source
             confidence = item.confidence
-        if confidence < min_block_order_confidence:
-            low_confidence_count += 1
         role = roles[item.block.block_id]
+        included_in_semantic_chunks = role not in furniture_roles and bool(item.block.text.strip())
+        if (
+            included_in_semantic_chunks
+            and role not in _AUXILIARY_ORDER_ROLES
+            and confidence < min_block_order_confidence
+        ):
+            low_confidence_count += 1
         reconciled.append(
             ReconciledSemanticBlock(
                 block_id=item.block.block_id,
@@ -1294,8 +1407,7 @@ def reconcile_page(
                 semantic_order_source=source,
                 semantic_order_confidence=confidence,
                 role=role,
-                included_in_semantic_chunks=role not in furniture_roles
-                and bool(item.block.text.strip()),
+                included_in_semantic_chunks=included_in_semantic_chunks,
                 region_id=item.region_id,
                 column_index=item.column_index,
                 evidence_block_ids=(item.block.block_id,),
@@ -1316,22 +1428,19 @@ def reconcile_page(
         for element in page_elements
         if element.element_id not in matched_element_ids
     )
-    physical_transitions = _physical_column_transition_count(blocks, placements)
-    semantic_transitions = _column_transition_count(ordered)
+    physical_transitions = _physical_column_transition_count(blocks, placements, preliminary_roles)
+    semantic_transitions = _column_transition_count(ordered, roles)
     detected_columns = max((region.column_count for region in regions), default=1)
-    native_interleaving = detected_columns > 1 and physical_transitions > semantic_transitions
-    unresolved_mapping_risk = bool(page_elements) and (
-        bool(unresolved_evidence) or bool(unresolved_docling) or not docling_page_complete
+    final_content_forward = _has_forward_column_sequence(ordered, roles)
+    multi_column_regions = [region for region in regions if region.column_count > 1]
+    geometric_regions_confident = all(
+        region.confidence >= min_block_order_confidence for region in multi_column_regions
     )
     column_risk = detected_columns > 1 and (
-        (native_interleaving and not use_docling)
-        or unresolved_mapping_risk
-        or low_confidence_count > 0
+        not final_content_forward or not geometric_regions_confident or low_confidence_count > 0
     )
     semantic_order_reliable = not column_risk and (
-        detected_columns == 1
-        or use_docling
-        or all(region.confidence >= min_block_order_confidence for region in regions)
+        detected_columns == 1 or use_docling or geometric_regions_confident
     )
     metrics = ReadingOrderMetrics(
         detected_column_count=detected_columns,

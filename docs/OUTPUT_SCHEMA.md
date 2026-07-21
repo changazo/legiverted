@@ -1,6 +1,6 @@
 # Output Schema
 
-Legiverted 0.3.0 emits directory-based output schema `3.0`, validated with Draft 2020-12 JSON Schemas under `schemas/v3/`. Retained contracts are immutable: the five root `schemas/*.schema.json` files describe schema 1.0 and the eleven files under `schemas/v2/` describe schema 2.0.
+Legiverted 0.3.1 emits directory-based output schema `3.0`, validated with Draft 2020-12 JSON Schemas under `schemas/v3/`. Retained contracts are immutable: the five root `schemas/*.schema.json` files describe schema 1.0 and the eleven files under `schemas/v2/` describe schema 2.0.
 
 Consumers must read `schema_version` before selecting a contract. Do not combine records from different schema versions in one index without an explicit adapter.
 
@@ -149,21 +149,23 @@ Semantic blocks include both physical and semantic order, source/confidence, rol
 
 ### `structured/order_diagnostics.jsonl`
 
-Order diagnostics explain page-local regions, columns, transitions, related mapping IDs, confidence, and reasons. They support conservative `READING_ORDER_COLUMN_INTERLEAVING_RISK` warnings and visual overlays.
+Order diagnostics explain page-local regions, columns, transitions, related mapping IDs, confidence, and reasons. They support conservative `READING_ORDER_COLUMN_INTERLEAVING_RISK` warnings and visual overlays. Unresolved enrichment mappings remain persisted as audit context, but do not create an order warning unless a concrete transition or confidence diagnostic shows that retrieval order is unsafe.
 
 ### `structured/ocr_regions.jsonl`
 
-Each raster-risk region records page/bounding box, source render or assets and hash, area/native-overlap diagnostics, screenshot classification, OCR attempt/success, engine/version/languages/parameters, confidence, text, crop, preprocessing, and cache provenance. When configured, `words` preserves per-token text, confidence, and page-coordinate bounding boxes.
+Each raster-risk region records page/bounding box, source render or assets and hash, area/native-overlap diagnostics, screenshot classification, OCR attempt/success, engine/version/languages/parameters, confidence, text, crop, preprocessing, and cache provenance. Its open `parameters` object records deterministic retry summaries, PSM selection evidence, native-text comparison, `outcome`, `usable_for_semantics`, and `residual_risk`; these are additive schema-3.0 metadata in 0.3.1. When configured, `words` preserves per-token text, confidence, and page-coordinate bounding boxes.
 
 ### `structured/vector_visuals.jsonl`
 
 Vector-visual records identify drawing-heavy regions separately from embedded raster images and canonical figures. They retain page geometry, drawing indices/counts, primitive count, area/text overlap, confidence, source, and risk flags. A detected vector region is not a complete semantic reconstruction of the graphic.
 
+`LIKELY_PAGE_FURNITURE` identifies a vector region retained as evidence but excluded from scholarly-figure canonicalization. Multi-panel canonical figures may record `spatial_multipanel_group` when explicit subfigure references and page geometry justify grouping under one caption. `spatial_with_contained_accessory` records that a shallow legend/colorbar asset was geometrically contained by a much larger captioned figure; every member asset and bounding box remains present in the canonical record.
+
 ### Figures and tables
 
 `embedded_images.jsonl`, `visual_assets.jsonl`, `figures.jsonl`, and `tables.jsonl` retain raw extractor findings. `canonical_figures.jsonl` groups duplicate assets and shared-caption panels while preserving source provenance. `visual_asset_count` must not be interpreted as a scholarly-figure count; use `canonical_figure_count`.
 
-`canonical_tables.jsonl` points to bundles with caption, physical page/bounding box, extractor provenance, cell-grid JSON, Markdown, HTML preserving spans, visual crop metadata, confidence/warnings, and CSV only when the table is rectangular and lossless.
+`canonical_tables.jsonl` points to bundles with caption, physical page/bounding box, extractor provenance, cell-grid JSON, Markdown, HTML preserving spans, visual crop metadata, confidence/warnings, and CSV only when the table is rectangular and lossless. Within each source-provenance record, `caption_resolution` is `docling_explicit`, `spatial_table_caption`, or `null`. A nearby `Figure` caption suppresses the false canonical table instead of persisting `spatial_figure_caption`. Unresolved captions carry `TABLE_CAPTION_ASSOCIATION_RISK`.
 
 ### `structured/notes.jsonl`
 
@@ -201,6 +203,7 @@ RASTER_TEXT_RISK
 FIGURE_DUPLICATE_RISK
 FIGURE_CAPTION_ASSOCIATION_RISK
 TABLE_STRUCTURE_MISSING
+TABLE_CAPTION_ASSOCIATION_RISK
 SEMANTIC_CHUNK_FURNITURE_CONTAMINATION
 ABSOLUTE_PATH_DISCLOSURE
 ```

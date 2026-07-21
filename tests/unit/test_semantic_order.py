@@ -87,7 +87,8 @@ def test_two_asymmetric_columns_are_completed_with_full_width_interruptions() ->
     assert sorted(item.physical_order_index for item in result.blocks) == list(range(10))
     assert result.metrics.detected_column_count == 2
     assert result.metrics.physical_column_transitions > result.metrics.semantic_column_transitions
-    assert result.metrics.column_interleaving_risk
+    assert not result.metrics.column_interleaving_risk
+    assert result.metrics.semantic_order_reliable
     assert any(region.split_x is not None for region in result.regions)
     assert all(item.evidence_block_ids == (item.block_id,) for item in result.blocks)
     assert all(item.evidence_bboxes == (item.bbox,) for item in result.blocks)
@@ -96,6 +97,49 @@ def test_two_asymmetric_columns_are_completed_with_full_width_interruptions() ->
         for item in result.blocks
         if item.text.startswith(("Left", "Right"))
     } == {"geometric_fallback"}
+
+
+def test_staggered_columns_are_not_fragmented_by_a_gutter_protrusion() -> None:
+    blocks = [
+        block(1, "https://doi.org/fixture", (45, 25, 555, 45), font_size=8),
+        block(2, "Left upper", (45, 85, 295, 135), font_size=10),
+        block(3, "Right upper and taller", (325, 88, 565, 175), font_size=10),
+        block(4, "Left second", (45, 140, 295, 190), font_size=10),
+        block(5, "Right heading", (325, 205, 405, 225), font_size=12),
+        block(6, "Left heading", (45, 230, 245, 250), font_size=12),
+        block(7, "Right middle", (325, 235, 565, 335), font_size=10),
+        block(8, "Left middle", (45, 260, 300, 350), font_size=10),
+        block(9, "Left lower", (45, 360, 295, 475), font_size=10),
+        # This is still a left-column paragraph.  Its final line protrudes only
+        # slightly past the gutter and must not become a full-width separator.
+        block(10, "Left gutter protrusion", (45, 480, 325, 590), font_size=10),
+        block(11, "Left final", (45, 600, 295, 700), font_size=10),
+        block(12, "Right long continuation", (325, 345, 565, 700), font_size=10),
+        block(13, "3", (297, 740, 303, 755), font_size=8),
+    ]
+
+    result = reconcile_page(blocks, 600, 780)
+
+    assert [item.block_id for item in result.blocks] == [
+        "P0001-B0001",
+        "P0001-B0002",
+        "P0001-B0004",
+        "P0001-B0006",
+        "P0001-B0008",
+        "P0001-B0009",
+        "P0001-B0010",
+        "P0001-B0011",
+        "P0001-B0003",
+        "P0001-B0005",
+        "P0001-B0007",
+        "P0001-B0012",
+        "P0001-B0013",
+    ]
+    two_column_regions = [region for region in result.regions if region.column_count == 2]
+    assert len(two_column_regions) == 1
+    assert two_column_regions[0].confidence >= 0.70
+    assert not result.metrics.column_interleaving_risk
+    assert result.metrics.semantic_order_reliable
 
 
 def test_single_column_order_is_recorded_as_native_single_column() -> None:
@@ -189,6 +233,63 @@ def test_docling_order_that_reverses_columns_is_rejected() -> None:
     assert not result.metrics.docling_order_accepted
     assert not result.metrics.docling_candidate_forward_columns
     assert result.metrics.docling_rejection_reason == "candidate_reverses_or_reenters_columns"
+
+
+def test_docling_order_that_reverses_within_a_column_is_rejected() -> None:
+    blocks = [
+        block(1, "Left upper", (50, 100, 280, 140)),
+        block(2, "Right upper", (330, 100, 560, 140)),
+        block(3, "Left lower", (50, 160, 280, 200)),
+        block(4, "Right lower", (330, 160, 560, 200)),
+    ]
+    hints = [
+        DoclingOrderElement(
+            element_id="#/texts/left-lower",
+            page_number=1,
+            order_index=0,
+            text="Left lower",
+            bbox=blocks[2].bbox,
+        ),
+        DoclingOrderElement(
+            element_id="#/texts/left-upper",
+            page_number=1,
+            order_index=1,
+            text="Left upper",
+            bbox=blocks[0].bbox,
+        ),
+        DoclingOrderElement(
+            element_id="#/texts/right-upper",
+            page_number=1,
+            order_index=2,
+            text="Right upper",
+            bbox=blocks[1].bbox,
+        ),
+        DoclingOrderElement(
+            element_id="#/texts/right-lower",
+            page_number=1,
+            order_index=3,
+            text="Right lower",
+            bbox=blocks[3].bbox,
+        ),
+    ]
+
+    result = reconcile_page(
+        blocks,
+        600,
+        800,
+        docling_elements=hints,
+        docling_page_complete=True,
+        docling_page_reliable=True,
+    )
+
+    assert [item.text for item in result.blocks] == [
+        "Left upper",
+        "Left lower",
+        "Right upper",
+        "Right lower",
+    ]
+    assert not result.metrics.docling_order_accepted
+    assert result.metrics.docling_rejection_reason == "candidate_reorders_within_column"
 
 
 def test_centered_first_page_furniture_does_not_hide_two_column_body() -> None:
@@ -358,7 +459,12 @@ def test_incomplete_docling_page_falls_back_and_records_unresolved_elements() ->
         "P0001-B0003",
         "P0001-B0004",
     }
-    assert result.metrics.column_interleaving_risk
+    # Coverage remains explicitly incomplete, but the monotonic geometric
+    # fallback resolves the body columns and should not be mislabeled as an
+    # interleaving defect.
+    assert result.metrics.docling_rejection_reason == "page_coverage_incomplete"
+    assert not result.metrics.column_interleaving_risk
+    assert result.metrics.semantic_order_reliable
 
 
 def test_repeated_furniture_is_retained_but_excluded_from_semantic_content() -> None:

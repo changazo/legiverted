@@ -195,12 +195,7 @@ def validate_outputs(
         unresolved = unresolved_by_page.get(page.page_number, [])
         diagnostics = diagnostics_by_page.get(page.page_number, [])
         confidence = page.semantic_order_confidence
-        if (
-            unresolved
-            or diagnostics
-            or confidence is None
-            or confidence < config.minimum_page_order_confidence
-        ):
+        if diagnostics or confidence is None or confidence < config.minimum_page_order_confidence:
             issues.append(
                 QAIssue(
                     severity="warning",
@@ -208,14 +203,21 @@ def validate_outputs(
                     message="Semantic reading order is unresolved or below the reliable confidence threshold.",
                     page_number=page.page_number,
                     related_ids=[
-                        *[mapping.mapping_id for mapping in unresolved],
                         *[diagnostic.diagnostic_id for diagnostic in diagnostics],
+                        *sorted(
+                            {
+                                mapping_id
+                                for diagnostic in diagnostics
+                                for mapping_id in diagnostic.related_mapping_ids
+                            }
+                        ),
                     ],
                     evidence={
                         "semantic_order_source": page.semantic_order_source,
                         "semantic_order_sources": page.semantic_order_sources,
                         "semantic_order_confidence": confidence,
                         "unresolved_semantic_mappings": len(unresolved),
+                        "unresolved_mappings_are_context_only": True,
                         "mapping_reasons": sorted(
                             {mapping.reason for mapping in unresolved if mapping.reason}
                         ),
@@ -228,7 +230,14 @@ def validate_outputs(
             )
 
     for region in ocr_regions:
-        if region.ocr_succeeded and not region.low_confidence:
+        outcome = str(region.parameters.get("outcome") or "")
+        raw_residual_risk = region.parameters.get("residual_risk")
+        residual_risk = (
+            bool(raw_residual_risk)
+            if isinstance(raw_residual_risk, bool)
+            else not (region.ocr_succeeded and not region.low_confidence)
+        )
+        if not residual_risk:
             continue
         issues.append(
             QAIssue(
@@ -244,6 +253,9 @@ def validate_outputs(
                     "ocr_attempted": region.ocr_attempted,
                     "ocr_succeeded": region.ocr_succeeded,
                     "ocr_confidence": region.confidence,
+                    "ocr_outcome": outcome or None,
+                    "residual_risk": residual_risk,
+                    "usable_for_semantics": region.parameters.get("usable_for_semantics"),
                 },
                 suggested_remediation="Inspect the region render and rerun local OCR with an appropriate language or PSM.",
             )
@@ -276,22 +288,36 @@ def validate_outputs(
             )
 
     for table in canonical_tables:
-        if table.cells and not any(
+        structure_missing = not table.cells or any(
             warning in {"TABLE_STRUCTURE_MISSING", "OCR_DERIVED_UNSTRUCTURED_TABLE"}
             for warning in table.warnings
-        ):
-            continue
-        issues.append(
-            QAIssue(
-                severity="warning",
-                code="TABLE_STRUCTURE_MISSING",
-                message="A canonical table has no resolved cell grid.",
-                page_number=table.page_number,
-                related_ids=[table.table_id],
-                evidence={"caption": table.caption, "warnings": table.warnings},
-                suggested_remediation="Inspect the table crop and enable or repair local table-structure extraction.",
-            )
         )
+        if structure_missing:
+            issues.append(
+                QAIssue(
+                    severity="warning",
+                    code="TABLE_STRUCTURE_MISSING",
+                    message="A canonical table has no resolved cell grid.",
+                    page_number=table.page_number,
+                    related_ids=[table.table_id],
+                    evidence={"caption": table.caption, "warnings": table.warnings},
+                    suggested_remediation="Inspect the table crop and enable or repair local table-structure extraction.",
+                )
+            )
+        if "TABLE_CAPTION_ASSOCIATION_RISK" in table.warnings:
+            issues.append(
+                QAIssue(
+                    severity="warning",
+                    code="TABLE_CAPTION_ASSOCIATION_RISK",
+                    message="A structured table has no reliably associated scholarly caption.",
+                    page_number=table.page_number,
+                    related_ids=[table.table_id],
+                    evidence={"caption": table.caption, "warnings": table.warnings},
+                    suggested_remediation=(
+                        "Inspect the table overlay and link the nearest valid table-caption block."
+                    ),
+                )
+            )
 
     furniture_ids = {
         block.block_id for page in pages for block in page.blocks if block.excluded_from_semantic
@@ -476,6 +502,7 @@ _CODE_DIMENSIONS: dict[str, str] = {
     "REPEATED_PAGE_TEXT": "completeness",
     "RASTER_TEXT_RISK": "completeness",
     "TABLE_STRUCTURE_MISSING": "completeness",
+    "TABLE_CAPTION_ASSOCIATION_RISK": "citation",
     "READING_ORDER_COLUMN_INTERLEAVING_RISK": "semantic",
     "SEMANTIC_CHUNK_FURNITURE_CONTAMINATION": "semantic",
     "FIGURE_DUPLICATE_RISK": "semantic",

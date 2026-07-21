@@ -78,13 +78,15 @@ When Docling is enabled, inspect `extractors/docling/coverage.json`: requested/s
 
 Inspect `structured/semantic_mappings.jsonl` and `structured/order_diagnostics.jsonl` for unmatched elements, grouped mappings, and suspicious transitions. Do not silently accept low-confidence Docling order.
 
-Inspect `structured/ocr_regions.jsonl` and `RASTER_TEXT_RISK` for mixed native/raster pages. Successful local OCR supplements semantics and can retain preprocessing, cache, confidence, and word-box provenance; it never overwrites native text. Unavailable/failed/low-confidence OCR remains a risk.
+Inspect `structured/ocr_regions.jsonl` and `RASTER_TEXT_RISK` for mixed native/raster pages. Read `parameters.outcome`, `selection`, `usable_for_semantics`, and `residual_risk`; a returned OCR string alone is not proof of reliable extraction. Successful local OCR supplements semantics and retains attempts, preprocessing, cache, confidence, and word-box provenance; it never overwrites or duplicates native text. Unavailable/failed/low-confidence OCR remains a risk.
 
 ## Figures, vector visuals, tables, notes, and labels
 
 - `visual_asset_count` counts raw extractor assets; `canonical_figure_count` counts reconciled scholarly figures.
 - `structured/vector_visuals.jsonl` records drawing-heavy regions separately from embedded rasters and canonical figures.
+- `LIKELY_PAGE_FURNITURE` retains branding/promotional vector geometry as raw evidence while excluding it from scholarly-figure counts. `spatial_multipanel_group` means explicit subfigure references and page geometry support one shared caption; inspect all member assets and boxes before citing it.
 - Use canonical table JSON/Markdown/HTML and optional lossless CSV, then verify values against the crop/page.
+- Treat `TABLE_CAPTION_ASSOCIATION_RISK` as citation-blocking even when a table has a valid cell grid; it is distinct from `TABLE_STRUCTURE_MISSING`.
 - Use `structured/notes.jsonl` for typed notes; `footnotes.jsonl` is a compatibility subset.
 - A printed label is distinct from one-based physical page and internal PDF label. Preserve which system was cited.
 

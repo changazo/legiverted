@@ -28,6 +28,10 @@ _PANEL_COUNT_RE = re.compile(
     r"\b(one|two|three|four|five|six|seven|eight|\d+)\s+(?:panels?|subplots?)\b",
     re.IGNORECASE,
 )
+_SUBFIGURE_REFERENCE_RE = re.compile(
+    r"\b(?:fig(?:ure)?\.?\s*)?(?P<number>\d+)\s*[.\-]?(?P<label>[a-h])\b",
+    re.IGNORECASE,
+)
 _NUMBER_WORDS = {
     "one": 1,
     "two": 2,
@@ -64,6 +68,10 @@ class _Placement:
     intrinsic_width: int | None
     intrinsic_height: int | None
     explicit_captions: tuple[CaptionCandidate, ...]
+    risk_flags: tuple[str, ...]
+    drawing_count: int | None
+    primitive_count: int | None
+    text_line_overlap_count: int | None
 
 
 @dataclass(frozen=True)
@@ -290,6 +298,22 @@ def _placements_from_asset(
     except (TypeError, ValueError):
         intrinsic_width = intrinsic_height = None
 
+    risk_flags_value = asset.get("risk_flags", ())
+    risk_flags = (
+        tuple(sorted(str(value) for value in risk_flags_value))
+        if isinstance(risk_flags_value, Sequence) and not isinstance(risk_flags_value, (str, bytes))
+        else ()
+    )
+
+    def optional_int(field: str) -> int | None:
+        value = asset.get(field)
+        if value is None:
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
     page_boxes: list[tuple[int, BBox | None]] = []
     page_value = asset.get("page_number", asset.get("page"))
     if page_value is not None:
@@ -341,6 +365,10 @@ def _placements_from_asset(
                 intrinsic_width=intrinsic_width,
                 intrinsic_height=intrinsic_height,
                 explicit_captions=explicit_captions,
+                risk_flags=risk_flags,
+                drawing_count=optional_int("drawing_count"),
+                primitive_count=optional_int("primitive_count"),
+                text_line_overlap_count=optional_int("text_line_overlap_count"),
             )
         )
     return placements
@@ -373,6 +401,12 @@ def _horizontal_overlap(left: BBox, right: BBox) -> float:
     return overlap / denominator if denominator > 0 else 0.0
 
 
+def _vertical_overlap(left: BBox, right: BBox) -> float:
+    overlap = max(0.0, min(left[3], right[3]) - max(left[1], right[1]))
+    denominator = min(left[3] - left[1], right[3] - right[1])
+    return overlap / denominator if denominator > 0 else 0.0
+
+
 def _is_logo_like(placement: _Placement, page_size: PageSize | None) -> bool:
     descriptor = f"{placement.label} {placement.path or ''}".casefold()
     if any(token in descriptor for token in ("logo", "icon", "stamp", "ornament")):
@@ -399,6 +433,74 @@ def _is_logo_like(placement: _Placement, page_size: PageSize | None) -> bool:
 
 def _caption_similarity(left: str, right: str) -> float:
     return SequenceMatcher(None, _caption_key(left), _caption_key(right), autojunk=False).ratio()
+
+
+def _contained_accessory_match(
+    placement: _Placement,
+    placements: Sequence[_Placement],
+    preliminary_matches: Mapping[str, tuple[_CaptionMatch | None, bool]],
+    page_size: PageSize | None,
+) -> _CaptionMatch | None:
+    """Resolve a shallow legend/colorbar contained by a captioned visual.
+
+    Embedded colorbars are often emitted as independent rasters and resemble
+    logo-like strips by dimensions alone.  Containment inside a much larger,
+    spatially captioned visual is strong evidence that the strip belongs to
+    that figure.  External logos cannot pass the containment and shape gates.
+    """
+
+    if placement.bbox is None or page_size is None:
+        return None
+    descriptor = f"{placement.label} {placement.path or ''}".casefold()
+    if any(token in descriptor for token in ("logo", "icon", "stamp", "ornament")):
+        return None
+    width = placement.bbox[2] - placement.bbox[0]
+    height = placement.bbox[3] - placement.bbox[1]
+    page_width, page_height = page_size
+    shallow_accessory = (
+        width / max(height, 0.001) >= 6.0
+        and width >= page_width * 0.18
+        and height <= max(18.0, page_height * 0.04)
+    )
+    if not shallow_accessory:
+        return None
+
+    candidates: list[tuple[float, _CaptionMatch]] = []
+    for host in placements:
+        if (
+            host.placement_id == placement.placement_id
+            or host.page_number != placement.page_number
+            or host.bbox is None
+            or host.label in {"table", "logo", "icon", "stamp", "decorative"}
+            or _is_logo_like(host, page_size)
+        ):
+            continue
+        host_match, host_ambiguous = preliminary_matches.get(host.placement_id, (None, False))
+        if host_match is None or host_ambiguous or host_match.method == "asset_metadata":
+            continue
+        containment = _intersection(placement.bbox, host.bbox) / max(_area(placement.bbox), 1.0)
+        if containment < 0.90 or _area(host.bbox) < _area(placement.bbox) * 6.0:
+            continue
+        if placement.explicit_captions and not any(
+            _figure_number(explicit.text) == _figure_number(host_match.caption.text)
+            and _caption_similarity(explicit.text, host_match.caption.text) >= 0.68
+            for explicit in placement.explicit_captions
+        ):
+            continue
+        candidates.append(
+            (
+                containment,
+                _CaptionMatch(
+                    caption=host_match.caption,
+                    score=max(0.70, min(0.96, host_match.score - 0.02)),
+                    method="contained_visual_accessory",
+                ),
+            )
+        )
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (-item[0], -item[1].score, item[1].caption.caption_id))
+    return candidates[0][1]
 
 
 def _association_score(
@@ -534,8 +636,13 @@ def _panel_pair(
     vertical_gap = max(0.0, max(left.bbox[1], right.bbox[1]) - min(left.bbox[3], right.bbox[3]))
     page_width = page_size[0] if page_size is not None else max(union_x1, 612.0)
     page_height = page_size[1] if page_size is not None else max(left.bbox[3], right.bbox[3], 792.0)
-    nearby = horizontal_gap <= page_width * 0.12 or vertical_gap <= page_height * 0.08
-    if not nearby:
+    horizontally_arranged = (
+        horizontal_gap <= page_width * 0.12 and _vertical_overlap(left.bbox, right.bbox) >= 0.45
+    )
+    vertically_arranged = (
+        vertical_gap <= page_height * 0.10 and _horizontal_overlap(left.bbox, right.bbox) >= 0.45
+    )
+    if not horizontally_arranged and not vertically_arranged:
         return False
     if match.caption.bbox is None:
         return True
@@ -546,7 +653,15 @@ def _panel_pair(
         union_x1,
         max(left.bbox[3], right.bbox[3]),
     )
-    return _horizontal_overlap(union_bbox, caption_bbox) >= 0.25
+    if _horizontal_overlap(union_bbox, caption_bbox) < 0.25:
+        return False
+    union_height = union_bbox[3] - union_bbox[1]
+    embedded_lower_caption = (
+        _intersection(union_bbox, caption_bbox) > 0
+        and caption_bbox[1] >= union_bbox[1] + union_height * 0.62
+    )
+    caption_gap = caption_bbox[1] - union_bbox[3]
+    return embedded_lower_caption or -8.0 <= caption_gap <= max(42.0, page_height * 0.115)
 
 
 def _union_bbox(values: Sequence[BBox]) -> BBox:
@@ -589,10 +704,20 @@ def _caption_panel_count(caption: str | None) -> int:
     itself contains ``panel`` or ``subplot`` terminology.
     """
 
-    if not caption or not _PANEL_TERM_RE.search(caption):
+    if not caption:
         return 1
 
     counts = [1]
+    subfigure_labels: dict[str, set[str]] = {}
+    for match in _SUBFIGURE_REFERENCE_RE.finditer(caption):
+        subfigure_labels.setdefault(match.group("number"), set()).add(
+            match.group("label").casefold()
+        )
+    counts.extend(len(labels) for labels in subfigure_labels.values() if len(labels) >= 2)
+
+    if not _PANEL_TERM_RE.search(caption):
+        return max(counts)
+
     for match in _PANEL_COUNT_RE.finditer(caption):
         token = match.group(1).casefold()
         with suppress(ValueError):
@@ -621,6 +746,55 @@ def _caption_panel_count(caption: str | None) -> int:
     if re.search(r"\b(?:panels|subplots)\b", caption, re.IGNORECASE):
         counts.append(2)
     return max(counts)
+
+
+def _vector_furniture_reason(
+    placement: _Placement,
+    *,
+    page_size: PageSize | None,
+    first_page: int | None,
+    last_page: int | None,
+) -> str | None:
+    """Return deterministic evidence that a raw vector is page furniture.
+
+    The vector record remains available as evidence.  This helper only keeps
+    high-confidence editorial/promotional furniture out of the canonical
+    *scholarly figure* inventory.  A spatially resolved figure caption always
+    takes precedence at the call site.
+    """
+
+    if placement.source != "pymupdf_vector_drawings" or placement.bbox is None:
+        return None
+    if "LIKELY_PAGE_FURNITURE" in placement.risk_flags:
+        return "vector_detector_page_furniture"
+    if page_size is None:
+        return None
+    page_width, page_height = page_size
+    x0, y0, x1, y1 = placement.bbox
+    width_ratio = (x1 - x0) / max(page_width, 1.0)
+    height_ratio = (y1 - y0) / max(page_height, 1.0)
+    top_ratio = y0 / max(page_height, 1.0)
+    bottom_ratio = y1 / max(page_height, 1.0)
+    if (
+        placement.page_number == first_page
+        and top_ratio <= 0.12
+        and bottom_ratio <= 0.19
+        and width_ratio >= 0.65
+        and height_ratio <= 0.12
+        and "PAGE_EDGE_PROXIMITY" in placement.risk_flags
+    ):
+        return "first_page_editorial_banner"
+    average_primitives = (placement.primitive_count or 0) / max(placement.drawing_count or 0, 1)
+    if (
+        placement.page_number == last_page
+        and top_ratio >= 0.65
+        and bottom_ratio >= 0.88
+        and (placement.text_line_overlap_count or 0) == 0
+        and average_primitives >= 32.0
+        and "PAGE_EDGE_PROXIMITY" in placement.risk_flags
+    ):
+        return "last_page_outlined_promotion"
+    return None
 
 
 def _issue(
@@ -664,6 +838,8 @@ def canonicalize_figures(
         for page, value in (page_sizes or {}).items()
         if (parsed := _page_size(value)) is not None
     }
+    first_page = min(sizes) if sizes else None
+    last_page = max(sizes) if sizes else None
     normalized_captions = _normalize_captions(captions)
     captions_by_page: dict[int, list[CaptionCandidate]] = {}
     for caption in normalized_captions:
@@ -678,18 +854,45 @@ def canonicalize_figures(
     unassigned: set[str] = set()
     eligible: list[_Placement] = []
     matches: dict[str, _CaptionMatch | None] = {}
+    preliminary_matches = {
+        placement.placement_id: _match_caption(
+            placement,
+            captions_by_page.get(placement.page_number, ()),
+            sizes.get(placement.page_number),
+        )
+        for placement in placements
+    }
 
     for placement in placements:
         page_size = sizes.get(placement.page_number)
         if placement.label in {"table", "logo", "icon", "stamp", "decorative"}:
             unassigned.add(placement.asset_id)
             continue
-        match, ambiguous = _match_caption(
-            placement,
-            captions_by_page.get(placement.page_number, ()),
-            page_size,
+        match, ambiguous = preliminary_matches[placement.placement_id]
+        furniture_reason = (
+            _vector_furniture_reason(
+                placement,
+                page_size=page_size,
+                first_page=first_page,
+                last_page=last_page,
+            )
+            if match is None
+            else None
         )
+        if furniture_reason is not None:
+            unassigned.add(placement.asset_id)
+            continue
         if _is_logo_like(placement, page_size):
+            accessory_match = _contained_accessory_match(
+                placement,
+                placements,
+                preliminary_matches,
+                page_size,
+            )
+            if accessory_match is not None:
+                eligible.append(placement)
+                matches[placement.placement_id] = accessory_match
+                continue
             unassigned.add(placement.asset_id)
             if placement.explicit_captions or match is not None:
                 issues.append(
@@ -739,6 +942,14 @@ def canonicalize_figures(
                             remediation="Review extractor overlays and select the correct caption before canonicalization.",
                         )
                     )
+                continue
+            if (left_match is None) != (right_match is None):
+                panel_match = left_match if left_match is not None else right_match
+                assert panel_match is not None
+                if _caption_panel_count(panel_match.caption.text) >= 2 and _panel_pair(
+                    left, right, panel_match, sizes.get(left.page_number)
+                ):
+                    disjoint_set.union(left_index, right_index)
                 continue
             if left_match is None or right_match is None:
                 continue
@@ -793,6 +1004,11 @@ def canonicalize_figures(
             best_match.caption.text if best_match is not None else None
         )
         panel_count = max(placement_panel_count, caption_panel_count)
+        association_method = best_match.method if best_match else None
+        if best_match is not None and panel_count > 1 and len(group_matches) < len(group):
+            association_method = "spatial_multipanel_group"
+        elif any(match.method == "contained_visual_accessory" for match in group_matches):
+            association_method = "spatial_with_contained_accessory"
         confidence = 0.46
         if best_match is not None:
             confidence += best_match.score * 0.34
@@ -828,7 +1044,7 @@ def canonicalize_figures(
                 "caption_bbox": list(best_match.caption.bbox)
                 if best_match and best_match.caption.bbox
                 else None,
-                "caption_association_method": best_match.method if best_match else None,
+                "caption_association_method": association_method,
                 "bbox": list(_union_bbox(boxes)) if boxes else None,
                 "asset_ids": sorted({placement.asset_id for placement in group}),
                 "source_extractors": sources,
