@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from typing import Any, Literal, TypeVar
@@ -23,6 +24,9 @@ _MIN_PAIR_TOTAL = 0.46
 _MIN_GROUP_TOTAL = 0.55
 _MIN_GROUP_TEXT = 0.62
 _MAX_GROUP_SIZE = 3
+_MIN_SPATIAL_FRAGMENT_TEXT = 0.96
+_MIN_SPATIAL_FRAGMENT_BBOX = 0.80
+_MAX_SPATIAL_FRAGMENT_LENGTH_DRIFT = 0.03
 _ItemT = TypeVar("_ItemT")
 
 
@@ -126,7 +130,12 @@ class _Candidate:
 
 
 def _normalized_text(value: str) -> str:
-    clean = _WHITESPACE_RE.sub(" ", value).strip().casefold()
+    # NFKC makes converter-specific compatibility glyphs (notably ligatures)
+    # comparable without changing either evidence string.  Soft hyphens are
+    # layout hints rather than semantic characters and are ignored only for
+    # alignment scoring.
+    clean = unicodedata.normalize("NFKC", value).replace("\u00ad", "")
+    clean = _WHITESPACE_RE.sub(" ", clean).strip().casefold()
     return _NONWORD_RE.sub(" ", clean).strip()
 
 
@@ -458,6 +467,135 @@ def _augment_grouped_relations(
     return result
 
 
+def _bbox_contains_fragment(
+    native_bbox: BoundingBox,
+    fragment_bbox: BoundingBox | None,
+    *,
+    page_diagonal: float,
+) -> bool:
+    """Return whether a small Docling fragment belongs spatially to a native box.
+
+    Vector-heavy PDFs often expose one native text block but one Docling item
+    per glyph or label.  Center containment is stable for that representation,
+    while the small tolerance absorbs sub-point extractor rounding.  Textual
+    conservation is checked separately before any relation is accepted.
+    """
+
+    if fragment_bbox is None:
+        return False
+    tolerance = max(1.0, page_diagonal * 0.002)
+    center_x = (fragment_bbox.x0 + fragment_bbox.x1) / 2.0
+    center_y = (fragment_bbox.y0 + fragment_bbox.y1) / 2.0
+    return (
+        native_bbox.x0 - tolerance <= center_x <= native_bbox.x1 + tolerance
+        and native_bbox.y0 - tolerance <= center_y <= native_bbox.y1 + tolerance
+    )
+
+
+def _spatial_fragment_group_is_plausible(
+    candidate: _Candidate,
+    base: _Candidate,
+) -> bool:
+    """Require near-lossless text conservation before absorbing many fragments."""
+
+    native_text = _normalized_text(" ".join(item.text for item in candidate.native_items))
+    docling_text = _normalized_text(" ".join(item.text for item in candidate.docling_items))
+    if not native_text or not docling_text:
+        return False
+    length_ratio = len(docling_text) / len(native_text)
+    return (
+        abs(1.0 - length_ratio) <= _MAX_SPATIAL_FRAGMENT_LENGTH_DRIFT
+        and candidate.scores.text >= _MIN_SPATIAL_FRAGMENT_TEXT
+        and candidate.scores.bbox >= _MIN_SPATIAL_FRAGMENT_BBOX
+        and candidate.scores.text >= base.scores.text + 0.04
+        and candidate.scores.total >= base.scores.total
+    )
+
+
+def _augment_spatial_fragment_relations(
+    base_mappings: list[_Candidate],
+    docling_items: tuple[DoclingAlignmentItem, ...],
+    *,
+    native_count: int,
+    page_diagonal: float,
+) -> tuple[list[_Candidate], frozenset[str]]:
+    """Expand anchored 1:N relations for losslessly reconstructed fragments.
+
+    This deliberately starts from an already selected native/Docling anchor.
+    It cannot manufacture a mapping from proximity alone, cannot reuse an
+    element, and accepts a larger group only when its normalized text almost
+    exactly reconstructs the native evidence.  The unbounded group size is
+    intentional: vector figures can yield hundreds of one-glyph Docling items
+    for one PyMuPDF block.
+    """
+
+    result = list(base_mappings)
+    mapped_docling_ids = {
+        item.element_id for candidate in result for item in candidate.docling_items
+    }
+    proposals: list[tuple[int, float, float, str, int, _Candidate]] = []
+    for base_index, base in enumerate(result):
+        if len(base.native_items) != 1:
+            continue
+        native = base.native_items[0]
+        extras = tuple(
+            item
+            for item in docling_items
+            if item.element_id not in mapped_docling_ids
+            and _bbox_contains_fragment(
+                native.bbox,
+                item.bbox,
+                page_diagonal=page_diagonal,
+            )
+        )
+        if not extras:
+            continue
+        combined = tuple(
+            sorted(
+                (*base.docling_items, *extras),
+                key=lambda item: (item.order_index, item.element_id),
+            )
+        )
+        candidate = _Candidate(
+            (native,),
+            combined,
+            _score_candidate(
+                (native,),
+                combined,
+                native_count=native_count,
+                docling_count=len(docling_items),
+                page_diagonal=page_diagonal,
+            ),
+        )
+        if _spatial_fragment_group_is_plausible(candidate, base):
+            proposals.append(
+                (
+                    len(extras),
+                    candidate.scores.text,
+                    candidate.scores.total,
+                    native.block_id,
+                    base_index,
+                    candidate,
+                )
+            )
+
+    # Prefer the explanation that conserves the largest fragment set.  Anchors
+    # remain immutable and overlapping proposals cannot reuse an extra item.
+    proposals.sort(key=lambda item: (-item[0], -item[1], -item[2], item[3]))
+    expanded_native_ids: set[str] = set()
+    for _count, _text, _total, native_id, base_index, candidate in proposals:
+        base_ids = {item.element_id for item in result[base_index].docling_items}
+        extra_ids = {
+            item.element_id for item in candidate.docling_items if item.element_id not in base_ids
+        }
+        if extra_ids & mapped_docling_ids:
+            continue
+        result[base_index] = candidate
+        mapped_docling_ids.update(extra_ids)
+        expanded_native_ids.add(native_id)
+    return result, frozenset(expanded_native_ids)
+
+
 def _unresolved_scores(
     candidates: dict[tuple[str, str], _Candidate],
     *,
@@ -512,6 +650,12 @@ def align_docling_to_native(
         if candidate is not None:
             base_mappings.append(candidate)
     matched = _augment_grouped_relations(base_mappings, native, docling, page_diagonal)
+    matched, spatially_expanded_native_ids = _augment_spatial_fragment_relations(
+        matched,
+        docling,
+        native_count=len(native),
+        page_diagonal=page_diagonal,
+    )
     matched_native_ids = {item.block_id for candidate in matched for item in candidate.native_items}
     matched_docling_ids = {
         item.element_id for candidate in matched for item in candidate.docling_items
@@ -527,7 +671,14 @@ def align_docling_to_native(
                 native_block_ids=tuple(item.block_id for item in candidate.native_items),
                 docling_element_ids=tuple(item.element_id for item in candidate.docling_items),
                 scores=candidate.scores,
-                reason="globally_selected_sequence_aware_candidate",
+                reason=(
+                    "spatial_fragment_group_text_conserved"
+                    if any(
+                        item.block_id in spatially_expanded_native_ids
+                        for item in candidate.native_items
+                    )
+                    else "globally_selected_sequence_aware_candidate"
+                ),
             )
         )
     for native_item in native:

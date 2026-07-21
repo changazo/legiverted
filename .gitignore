@@ -11,5 +11,6 @@ coverage.xml
 .coverage
 htmlcov/
 legiverted-output/
+tmp/
 .DS_Store
 algunos_archivos/

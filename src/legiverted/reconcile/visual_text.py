@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -20,6 +22,21 @@ def _intersection_ratio(block: BoundingBox, visual: BoundingBox) -> float:
     intersection_height = max(0.0, min(block.y1, visual.y1) - max(block.y0, visual.y0))
     area = max(1.0, (block.x1 - block.x0) * (block.y1 - block.y0))
     return intersection_width * intersection_height / area
+
+
+def _normalized_text(value: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", value)).strip().casefold()
+
+
+def _same_caption_text(left: str, right: str) -> bool:
+    normalized_left = _normalized_text(left)
+    normalized_right = _normalized_text(right)
+    if not normalized_left or not normalized_right:
+        return False
+    if normalized_left == normalized_right:
+        return True
+    shorter, longer = sorted((normalized_left, normalized_right), key=len)
+    return len(shorter) >= 24 and len(shorter) / len(longer) >= 0.75 and shorter in longer
 
 
 def apply_canonical_visual_roles(
@@ -57,6 +74,17 @@ def apply_canonical_visual_roles(
         for item in [*canonical_figures, *canonical_tables]
         if item.get("caption_id")
     }
+    canonical_caption_texts: dict[int, list[str]] = {}
+    for item in [*canonical_figures, *canonical_tables]:
+        caption = item.get("caption")
+        if not isinstance(caption, str) or not caption.strip():
+            continue
+        try:
+            page_number = int(item.get("page_number", 0))
+        except (TypeError, ValueError):
+            continue
+        if page_number > 0:
+            canonical_caption_texts.setdefault(page_number, []).append(caption)
 
     evidence_lookup = {block.block_id: block for page in pages for block in page.blocks}
     figure_text_count = 0
@@ -64,7 +92,12 @@ def apply_canonical_visual_roles(
     for semantic in semantic_blocks:
         if semantic.role in {"header", "footer", "page_number", "stamp"}:
             continue
-        if semantic.role == "caption" and semantic.semantic_block_id in canonical_caption_ids:
+        semantic_ids = {semantic.semantic_block_id, *semantic.evidence_block_ids}
+        is_canonical_caption = bool(semantic_ids & canonical_caption_ids) or any(
+            _same_caption_text(semantic.text, caption)
+            for caption in canonical_caption_texts.get(semantic.page_number, [])
+        )
+        if is_canonical_caption:
             continue
         bboxes = semantic.evidence_bboxes
         figure_ids = sorted(

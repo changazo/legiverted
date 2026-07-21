@@ -7,6 +7,8 @@ import pytest
 from legiverted.models import (
     BoundingBox,
     ChunkRecord,
+    OCRRegionRecord,
+    OrderDiagnosticRecord,
     PageRecord,
     QAConfig,
     QAIssue,
@@ -109,7 +111,9 @@ def test_quality_dimension_impacts_do_not_depend_on_severity(severity: str) -> N
     assert chunks[1].quality.semantic_order_reliable is True
 
 
-def test_qa_reports_mapping_and_exact_provenance_failures(tmp_path: Path) -> None:
+def test_unresolved_enrichment_mapping_does_not_imply_order_failure(
+    tmp_path: Path,
+) -> None:
     pages = [_page(1), _page(2)]
     correct_second_bbox = pages[1].blocks[0].bbox
     semantic_blocks = [
@@ -174,10 +178,7 @@ def test_qa_reports_mapping_and_exact_provenance_failures(tmp_path: Path) -> Non
     )
 
     by_code = {issue.code: issue for issue in issues}
-    assert by_code["READING_ORDER_COLUMN_INTERLEAVING_RISK"].related_ids == [mapping.mapping_id]
-    assert by_code["READING_ORDER_COLUMN_INTERLEAVING_RISK"].evidence["mapping_reasons"] == [
-        mapping.reason
-    ]
+    assert "READING_ORDER_COLUMN_INTERLEAVING_RISK" not in by_code
     semantic_issue = by_code["SEMANTIC_PROVENANCE_INVALID"]
     assert semantic_issue.page_number == 1
     assert semantic_issue.evidence["missing_evidence_block_ids"] == ["P0001-MISSING"]
@@ -192,3 +193,87 @@ def test_qa_reports_mapping_and_exact_provenance_failures(tmp_path: Path) -> Non
     assert chunk_issue.evidence["missing_evidence_block_ids"] == ["P0001-MISSING"]
     assert chunk_issue.evidence["bbox_mismatch_block_ids"] == ["P0001-B0001"]
     assert chunk_issue.evidence["invalid_source_ranges"] == 1
+
+
+def test_concrete_order_diagnostic_blocks_citation_readiness(tmp_path: Path) -> None:
+    page = _page(1)
+    chunk = _chunk(1)
+    corpus = tmp_path / "corpus.txt"
+    corpus.write_text(
+        "<<<PDF_PAGE_START page=1>>>\ntext\n<<<PDF_PAGE_END page=1>>>\n",
+        encoding="utf-8",
+    )
+    mapping = SemanticMappingRecord(
+        mapping_id="P0001-MAP0001",
+        page_number=1,
+        relation="unresolved_native",
+        status="unresolved",
+        evidence_block_ids=["P0001-B0001"],
+        reason="ambiguous_column_membership",
+    )
+    diagnostic = OrderDiagnosticRecord(
+        diagnostic_id="OD-000001",
+        page_number=1,
+        code="SUSPICIOUS_COLUMN_TRANSITION",
+        related_mapping_ids=[mapping.mapping_id],
+        confidence=0.4,
+        reason="Synthetic right-to-left re-entry in a body region.",
+    )
+
+    issues = validate_outputs(
+        expected_page_count=1,
+        pages=[page],
+        chunks=[chunk],
+        primary_corpus=corpus,
+        config=QAConfig(warn_on_empty_page=False, require_complete_provenance=False),
+        semantic_mappings=[mapping],
+        order_diagnostics=[diagnostic],
+    )
+
+    issue = next(item for item in issues if item.code == "READING_ORDER_COLUMN_INTERLEAVING_RISK")
+    assert issue.related_ids == [diagnostic.diagnostic_id, mapping.mapping_id]
+    assert issue.evidence["unresolved_semantic_mappings"] == 1
+    assert issue.evidence["unresolved_mappings_are_context_only"] is True
+    quality, _assessments = derive_scoped_quality_assessments(issues, [page], [chunk])
+    assert quality.semantic_order_reliable is False
+    assert quality.citation_ready is False
+
+
+def test_raster_region_resolved_by_native_text_is_not_a_residual_risk(
+    tmp_path: Path,
+) -> None:
+    page = _page(1)
+    corpus = tmp_path / "corpus.txt"
+    corpus.write_text(
+        "<<<PDF_PAGE_START page=1>>>\ntext\n<<<PDF_PAGE_END page=1>>>\n",
+        encoding="utf-8",
+    )
+    region = OCRRegionRecord(
+        region_id="P0001-OCRR0001",
+        page_number=1,
+        bbox=BoundingBox(x0=72, y0=100, x1=528, y1=300),
+        source="embedded_image",
+        image_area_ratio=0.2,
+        overlapping_native_chars=200,
+        risk_score=0.7,
+        screenshot_like=True,
+        ocr_attempted=True,
+        ocr_succeeded=False,
+        low_confidence=True,
+        parameters={
+            "outcome": "resolved_by_native_text",
+            "residual_risk": False,
+            "usable_for_semantics": False,
+        },
+    )
+
+    issues = validate_outputs(
+        expected_page_count=1,
+        pages=[page],
+        chunks=[],
+        primary_corpus=corpus,
+        config=QAConfig(warn_on_empty_page=False, require_complete_provenance=False),
+        ocr_regions=[region],
+    )
+
+    assert all(issue.code != "RASTER_TEXT_RISK" for issue in issues)

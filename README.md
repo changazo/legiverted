@@ -313,9 +313,9 @@ Docling and GROBID raw outputs remain under `extractors/`. See [Architecture](do
 
 ## Semantic reading order and furniture
 
-Each reconciled block records physical and semantic indices, a source (`docling`, `geometric_fallback`, `native_single_column`, or `ocr_region`), confidence, role, evidence IDs/bounding boxes, mapping IDs, and any Docling/OCR/figure/table/continuation links. `structured/semantic_mappings.jsonl` explicitly represents one-to-one, one-to-many, many-to-one, and unresolved relationships. `structured/order_diagnostics.jsonl` explains region/column transitions and uncertainty.
+Each reconciled block records physical and semantic indices, a source (`docling`, `geometric_fallback`, `native_single_column`, or `ocr_region`), confidence, role, evidence IDs/bounding boxes, mapping IDs, and any Docling/OCR/figure/table/continuation links. `structured/semantic_mappings.jsonl` explicitly represents one-to-one, one-to-many, many-to-one, and unresolved relationships. Unresolved enrichment mappings remain visible for audit but only concrete sequence diagnostics or confidence failures lower semantic-order readiness. `structured/order_diagnostics.jsonl` explains those region/column transitions and uncertainties.
 
-Docling order is accepted only on a represented, reliable, sufficiently mapped page. Otherwise the deterministic fallback segments vertical regions around full-width interruptions and completes a column within each region before moving to the next.
+Docling order is accepted only on a represented, reliable, sufficiently mapped page whose region sequence, column direction, and vertical order inside each column are monotonic. Otherwise the deterministic fallback segments vertical regions around full-width interruptions and completes a column within each region before moving to the next. Deferred footnotes, affiliations, captions, and other auxiliary bands are diagnosed separately from scholarly body-column transitions.
 
 Repeated running headers, footers, page numbers, and side stamps remain in raw evidence but are excluded from semantic chunks by default. Uncertain ordering emits `READING_ORDER_COLUMN_INTERLEAVING_RISK` instead of silently certifying the page.
 
@@ -329,7 +329,13 @@ Incomplete optional coverage emits `DOCLING_PAGE_COVERAGE_MISMATCH` and falls ba
 
 Raw visual assets and scholarly figures are separate concepts: one figure found by multiple extractors, or several panels governed by one caption, can become one canonical figure while retaining every source asset. Use `visual_asset_count` for extractor assets and `canonical_figure_count` for scholarly figures.
 
+Vertical panels are grouped only when an explicit subfigure caption, alignment, proximity, and orientation agree; the canonical record reports `spatial_multipanel_group`. Drawing-heavy page branding or promotional regions remain raw vector evidence with `LIKELY_PAGE_FURNITURE` and are not promoted to scholarly figures merely because they are large.
+
+A shallow legend or colorbar emitted as a separate raster may join a much larger containing figure only when containment, relative size, shape, and caption evidence agree; this is recorded as `spatial_with_contained_accessory`. Nearby external logos fail the containment gate and remain unassigned raw evidence, with an association warning when extractor metadata still claims the caption.
+
 Canonical tables retain caption, page/bounding box, extractor provenance, cell grid, crop, confidence, and warnings. They export JSON, Markdown, HTML with spans, and CSV only when rectangular and lossless. Semantic corpora include anchors to the canonical bundles.
+
+When Docling does not link a table caption directly, 0.3.1 may resolve a nearby caption using page-local geometry, orientation, distance, and a strict `Table`-caption pattern. Narrative references and `Figure` captions are rejected. A table with a valid grid but no reliable caption emits `TABLE_CAPTION_ASSOCIATION_RISK` separately from `TABLE_STRUCTURE_MISSING`.
 
 Drawing-heavy vector regions are recorded separately in `structured/vector_visuals.jsonl`. Detection helps keep chart, diagram, and advertisement text from contaminating ordinary chunks, but does not equate every vector region with a scholarly figure or reconstruct arbitrary graphics.
 
@@ -416,6 +422,8 @@ The default service is local-only. Bibliographic consolidation is disabled by de
 
 Document OCR uses conservative native-text diagnostics. When triggered, OCRmyPDF produces a searchable derivative. Region-level detection finds screenshot/document-like raster areas with little overlapping native text, including mixed pages where a native caption would defeat a page-character threshold and wide text-bearing strips that occupy at least 5% of the page by default. Local Tesseract output is stored as a derived region linked to its page, bounding box, source asset/render and hash, engine/version, languages, parameters, preprocessing, confidence, and content-addressed cache provenance. Optional word records retain text, confidence, and page-coordinate boxes.
 
+If the configured page-segmentation mode is weak, 0.3.1 retries a deterministic, aspect-aware set of local Tesseract modes and selects an attempt only when confidence, text coverage, and cross-attempt consensus support it. The record persists every attempt summary, the selected mode and score, an explicit `outcome`, `usable_for_semantics`, and `residual_risk`. OCR that duplicates native text can resolve the visual risk without being inserted into the semantic corpus a second time.
+
 Neither document OCR nor region OCR replaces `source/original.pdf`, `pages_raw/`, native block text, or physical order. Failed, unavailable, or low-confidence region OCR preserves the risk record and emits `RASTER_TEXT_RISK`.
 
 System packages required by OCRmyPDF vary by operating system. Run:
@@ -466,7 +474,7 @@ Structural validity does not certify semantic completeness. The manifest/process
 - `semantic_order_reliable`: no unresolved reading-order, furniture, or caption-association risk remains;
 - `citation_ready`: all preceding conditions are true.
 
-QA issues include stable issue ID, severity, quality dimension, scope, physical page/chunk when applicable, related block/asset/mapping IDs, message/context, structured evidence, and suggested remediation. Important content codes include `READING_ORDER_COLUMN_INTERLEAVING_RISK`, `DOCLING_PAGE_COVERAGE_MISMATCH`, `RASTER_TEXT_RISK`, `FIGURE_DUPLICATE_RISK`, `FIGURE_CAPTION_ASSOCIATION_RISK`, `TABLE_STRUCTURE_MISSING`, `SEMANTIC_CHUNK_FURNITURE_CONTAMINATION`, and `ABSOLUTE_PATH_DISCLOSURE`.
+QA issues include stable issue ID, severity, quality dimension, scope, physical page/chunk when applicable, related block/asset/mapping IDs, message/context, structured evidence, and suggested remediation. Important content codes include `READING_ORDER_COLUMN_INTERLEAVING_RISK`, `DOCLING_PAGE_COVERAGE_MISMATCH`, `RASTER_TEXT_RISK`, `FIGURE_DUPLICATE_RISK`, `FIGURE_CAPTION_ASSOCIATION_RISK`, `TABLE_STRUCTURE_MISSING`, `TABLE_CAPTION_ASSOCIATION_RISK`, `SEMANTIC_CHUNK_FURNITURE_CONTAMINATION`, and `ABSOLUTE_PATH_DISCLOSURE`.
 
 ## Known limitations
 
@@ -509,7 +517,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Project status
 
-Legiverted 0.3.0 is an alpha release using output schema 3.0. Breaking changes may still occur before `1.0.0` and will be called out explicitly. Release regression includes a local suite of seven non-redistributable PDFs; neither inputs nor full outputs are tracked. Open an issue with a minimal public PDF or synthetic reproduction when reporting extraction bugs.
+Legiverted 0.3.1 is an alpha release using output schema 3.0. Breaking changes may still occur before `1.0.0` and will be called out explicitly. Release regression includes a local suite of seven non-redistributable PDFs; neither inputs nor full outputs are tracked. Open an issue with a minimal public PDF or synthetic reproduction when reporting extraction bugs.
 
 ## License
 
