@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal, Self, TypeAlias
+from typing import Annotated, Any, Literal, Self, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -41,6 +41,8 @@ class DoclingConfig(StrictConfigModel):
     required: bool = False
     page_batch_size: int = Field(default=1, ge=1, le=100)
     cache_enabled: bool = True
+    classify_pictures: bool = False
+    picture_images_scale: float = Field(default=2.0, ge=0.5, le=4.0)
 
 
 class SemanticConfig(StrictConfigModel):
@@ -322,6 +324,8 @@ class DoclingCoverage(BaseModel):
     conversion_status: str = "unknown"
     version: str | None = None
     configuration: dict[str, Any] = Field(default_factory=dict)
+    enrichment_status: dict[str, Any] = Field(default_factory=dict)
+    enrichments_complete: bool = True
     batch_results: list[dict[str, Any]] = Field(default_factory=list)
     reliable_pages: list[int] = Field(default_factory=list)
     unreliable_pages: list[int] = Field(default_factory=list)
@@ -516,6 +520,57 @@ class CanonicalTableRecord(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class PictureClassificationPredictionRecord(BaseModel):
+    classification_label: str = Field(min_length=1)
+    confidence: float = Field(ge=0.0, le=1.0)
+    classifier_id: str | None = None
+
+
+class PictureClassificationProvenanceRecord(BaseModel):
+    page_number: int = Field(ge=1)
+    bbox: BoundingBox | None = None
+    coordinate_origin: Literal["TOPLEFT_PHYSICAL"]
+    docling_bbox: BoundingBox | None = None
+    docling_coordinate_origin: str | None = None
+    docling_charspan: (
+        tuple[
+            Annotated[int, Field(ge=0)],
+            Annotated[int, Field(ge=0)],
+        ]
+        | None
+    ) = None
+
+    @model_validator(mode="after")
+    def validate_docling_charspan(self) -> Self:
+        if (
+            self.docling_charspan is not None
+            and self.docling_charspan[1] < self.docling_charspan[0]
+        ):
+            raise ValueError("docling_charspan end must be greater than or equal to its start")
+        return self
+
+
+class PictureClassificationRecord(BaseModel):
+    """Local Docling picture metadata linked to retained visual assets."""
+
+    schema_version: Literal["3.0"] = "3.0"
+    classification_id: str = Field(pattern=r"^PICCLS-P[0-9]{4}-[0-9]{4}$")
+    page_number: int = Field(ge=1)
+    bbox: BoundingBox | None = None
+    source_extractor: Literal["docling"] = "docling"
+    source_element_id: str = Field(min_length=1)
+    source_provenance: list[PictureClassificationProvenanceRecord] = Field(min_length=1)
+    picture_classifications: list[PictureClassificationPredictionRecord] = Field(min_length=1)
+    raw_asset_id: str | None = None
+    raw_asset_link_method: str = "unresolved"
+    canonical_figure_id: str | None = None
+    canonical_figure_link_method: str = "not_linked"
+    link_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    provenance_resolved: bool = False
+    unresolved_reason: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
 class ToolStatus(BaseModel):
     name: str
     enabled: bool
@@ -569,6 +624,8 @@ class ProcessingManifest(BaseModel):
     vector_visual_count: int = 0
     canonical_figure_count: int = 0
     canonical_table_count: int = 0
+    classified_picture_count: int = 0
+    unresolved_picture_classification_count: int = 0
     semantic_mapping_count: int = 0
     order_diagnostic_count: int = 0
     paragraph_assembly_count: int = 0
@@ -583,6 +640,7 @@ class ProcessingManifest(BaseModel):
     order_diagnostics: str = "structured/order_diagnostics.jsonl"
     paragraph_assemblies: str = "structured/paragraph_assemblies.jsonl"
     notes: str = "structured/notes.jsonl"
+    picture_classifications: str = "structured/picture_classifications.jsonl"
     quality_assessments: str = "qa/quality_assessments.jsonl"
     artifact_registry: str = "artifact_registry.json"
     source_pdf: str

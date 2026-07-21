@@ -19,6 +19,10 @@ ocr:
 docling:
   enabled: false
   required: false
+  page_batch_size: 1
+  cache_enabled: true
+  classify_pictures: false
+  picture_images_scale: 2.0
 semantic:
   enabled: true
   prefer_docling: false

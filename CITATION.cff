@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use Legiverted in research, please cite the software using this metadata."
 title: "Legiverted"
 type: software
-version: 0.3.1
-date-released: 2026-07-20
+version: 0.4.0
+date-released: 2026-07-21
 authors:
   - family-names: "changazo"
 repository-code: "https://github.com/changazo/legiverted"
@@ -15,4 +15,6 @@ keywords:
   - provenance
   - citations
   - document extraction
+  - Docling
+  - picture classification
   - AI agents

@@ -262,6 +262,9 @@ def inspect_output_page(output_dir: Path, page_number: int) -> JSONObject:
     vector_visuals = _records_for_page(
         _read_jsonl(root / "structured" / "vector_visuals.jsonl"), page_number
     )
+    picture_classifications = _records_for_page(
+        _read_jsonl(root / "structured" / "picture_classifications.jsonl"), page_number
+    )
 
     return {
         "ok": True,
@@ -285,6 +288,7 @@ def inspect_output_page(output_dir: Path, page_number: int) -> JSONObject:
         "figures": figures,
         "vector_visuals": vector_visuals,
         "tables": tables,
+        "picture_classifications": picture_classifications,
         "notes": notes,
         "qa_issues": _page_issues(root, page_number),
     }

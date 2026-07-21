@@ -7,6 +7,7 @@ import json
 import shutil
 import warnings
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,8 @@ from legiverted.utils import (
     write_json,
     write_jsonl,
 )
+
+_PICTURE_CLASSIFIER_REVISION = "f859dfbff5c9916cd996942d4b0db7fa25808220"
 
 
 def docling_available() -> bool:
@@ -125,13 +128,331 @@ def _coverage_record(
     return record
 
 
+def _distribution_versions(docling_version: str | None) -> dict[str, str | None]:
+    versions: dict[str, str | None] = {"docling": docling_version}
+    for distribution in ("docling-core", "docling-ibm-models"):
+        try:
+            versions[distribution] = importlib.metadata.version(distribution)
+        except importlib.metadata.PackageNotFoundError:
+            versions[distribution] = None
+    return versions
+
+
+def _enum_value(value: Any) -> Any:
+    return getattr(value, "value", value)
+
+
+def _resolved_model_metadata(options: Any) -> dict[str, Any] | None:
+    model_spec = getattr(options, "model_spec", None)
+    engine_options = getattr(options, "engine_options", None)
+    if model_spec is None:
+        return None
+    engine_type = getattr(engine_options, "engine_type", None)
+    repo_id = getattr(model_spec, "repo_id", None) or getattr(model_spec, "default_repo_id", None)
+    revision = getattr(model_spec, "revision", None)
+    get_repo_id = getattr(model_spec, "get_repo_id", None)
+    if callable(get_repo_id) and engine_type is not None:
+        with suppress(KeyError, TypeError, ValueError):
+            repo_id = get_repo_id(engine_type)
+    get_revision = getattr(model_spec, "get_revision", None)
+    if callable(get_revision) and engine_type is not None:
+        with suppress(KeyError, TypeError, ValueError):
+            revision = get_revision(engine_type)
+    metadata: dict[str, Any] = {
+        "name": getattr(model_spec, "name", None),
+        "repo_id": repo_id,
+        "revision": revision,
+        "engine_type": _enum_value(engine_type),
+    }
+    for setting in ("top_k", "compile_model", "torch_dtype"):
+        if hasattr(engine_options, setting):
+            metadata[setting] = _enum_value(getattr(engine_options, setting))
+    if hasattr(options, "_keep_deprecated_annotations"):
+        metadata["keep_deprecated_annotations"] = bool(options._keep_deprecated_annotations)
+    return metadata
+
+
+def _classifier_identifier(metadata: dict[str, Any] | None) -> str | None:
+    """Return a portable classifier identifier without loading model weights."""
+
+    if not metadata:
+        return None
+    name = str(metadata.get("name") or "").strip()
+    repository = str(metadata.get("repo_id") or "").strip()
+    revision = str(metadata.get("revision") or "").strip()
+    if repository and revision:
+        return f"{repository}@{revision}"
+    return repository or name or None
+
+
+def _configure_pipeline_options(
+    pipeline_options: Any,
+    *,
+    classify_pictures: bool,
+    picture_images_scale: float,
+) -> None:
+    if not 0.5 <= picture_images_scale <= 4.0:
+        raise ValueError("picture_images_scale must be between 0.5 and 4.0")
+    # All enrichment inference remains in-process. Docling's remote-service and
+    # external-plugin escape hatches stay disabled regardless of profile.
+    pipeline_options.do_ocr = False
+    pipeline_options.do_table_structure = True
+    pipeline_options.enable_remote_services = False
+    pipeline_options.allow_external_plugins = False
+    pipeline_options.generate_page_images = False
+    # Docling 2.113 classifies directly from a page-backend crop. Persisting
+    # picture images in the intermediate document is unnecessary and would
+    # retain large image objects across page-batch concatenation.
+    pipeline_options.generate_picture_images = False
+    # ``images_scale`` also controls Docling page preprocessing. Preserve the
+    # historical 1.0 structural cost when classification is disabled; the
+    # configured picture scale remains recorded separately for cache truth.
+    pipeline_options.images_scale = picture_images_scale if classify_pictures else 1.0
+    pipeline_options.do_formula_enrichment = False
+    pipeline_options.do_code_enrichment = False
+    pipeline_options.do_picture_description = False
+    pipeline_options.do_chart_extraction = False
+    pipeline_options.do_picture_classification = classify_pictures
+    # Compiled inference introduces a platform compiler dependency (for
+    # example MSVC on Windows) without changing the classifier contract.
+    pipeline_options.picture_classification_options.engine_options.compile_model = False
+    pipeline_options.picture_classification_options._keep_deprecated_annotations = False
+    pipeline_options.picture_classification_options.model_spec.revision = (
+        _PICTURE_CLASSIFIER_REVISION
+    )
+    pipeline_options.ocr_batch_size = 1
+    pipeline_options.layout_batch_size = 1
+    pipeline_options.table_batch_size = 1
+    pipeline_options.queue_max_size = 2
+    pipeline_options.accelerator_options.num_threads = 2
+
+
+def _configuration_record(
+    *,
+    pipeline_options: Any,
+    docling_version: str,
+    page_count: int,
+    conversion_batch_size: int,
+    requested_batches: list[tuple[int, int]],
+    requested_picture_images_scale: float,
+) -> dict[str, Any]:
+    classifier_metadata = _resolved_model_metadata(
+        getattr(pipeline_options, "picture_classification_options", None)
+    )
+    if classifier_metadata is not None:
+        classifier_enabled = bool(pipeline_options.do_picture_classification)
+        classifier_metadata["enabled"] = classifier_enabled
+        classifier_metadata["crop_images_scale"] = (
+            float(pipeline_options.images_scale) if classifier_enabled else None
+        )
+        classifier_metadata["generate_picture_images"] = False
+    return {
+        "pipeline_class": "legiverted.extract.docling_pipeline.LegivertedPdfPipeline",
+        "package_versions": _distribution_versions(docling_version),
+        "pipeline_options": {
+            "do_ocr": False,
+            "do_table_structure": True,
+            "enable_remote_services": False,
+            "allow_external_plugins": False,
+            "generate_page_images": False,
+            "generate_picture_images": False,
+            "requested_picture_images_scale": requested_picture_images_scale,
+            "images_scale": float(pipeline_options.images_scale),
+            "do_formula_enrichment": bool(pipeline_options.do_formula_enrichment),
+            "do_code_enrichment": bool(pipeline_options.do_code_enrichment),
+            "do_picture_description": bool(pipeline_options.do_picture_description),
+            "do_chart_extraction": bool(pipeline_options.do_chart_extraction),
+            "do_picture_classification": bool(pipeline_options.do_picture_classification),
+            "enrichment_stage_policy": (
+                ["document_picture_classifier"]
+                if pipeline_options.do_picture_classification
+                else []
+            ),
+            "ocr_batch_size": 1,
+            "layout_batch_size": 1,
+            "table_batch_size": 1,
+            "queue_max_size": 2,
+            "accelerator_num_threads": 2,
+        },
+        "enrichment_models": {
+            "picture_classification": classifier_metadata,
+        },
+        "conversion": {
+            "page_range": [1, page_count],
+            "page_batch_size": conversion_batch_size,
+            "requested_batches": [list(page_range) for page_range in requested_batches],
+            "max_num_pages": page_count,
+            "raises_on_error": True,
+        },
+    }
+
+
+def _stage_audit(
+    *,
+    requested: bool,
+    detected_ids: list[str],
+    completed_ids: list[str],
+) -> dict[str, Any]:
+    detected = sorted(set(detected_ids))
+    completed = sorted(set(completed_ids)) if requested else []
+    unresolved = sorted(set(detected) - set(completed)) if requested else []
+    if not requested:
+        status = "disabled"
+    elif not detected:
+        status = "not_applicable"
+    elif unresolved:
+        status = "failed"
+    else:
+        status = "success"
+    return {
+        "requested": requested,
+        "status": status,
+        "detected_count": len(detected),
+        "completed_count": len(completed),
+        "unresolved_count": len(unresolved),
+        "unresolved_source_element_ids": unresolved,
+    }
+
+
+def _picture_classification_rows(
+    item: dict[str, Any], *, classifier_id: str | None = None
+) -> list[dict[str, Any]]:
+    candidates: list[tuple[dict[str, Any], str | None]] = []
+    meta = item.get("meta")
+    if isinstance(meta, dict):
+        classification = meta.get("classification")
+        if isinstance(classification, dict):
+            predictions = classification.get("predictions")
+            if isinstance(predictions, list):
+                candidates.extend(
+                    (prediction, str(prediction.get("created_by") or "") or None)
+                    for prediction in predictions
+                    if isinstance(prediction, dict)
+                )
+    annotations = item.get("annotations")
+    if not candidates and isinstance(annotations, list):
+        for annotation in annotations:
+            if not isinstance(annotation, dict) or annotation.get("kind") != "classification":
+                continue
+            predictions = annotation.get("predicted_classes")
+            if not isinstance(predictions, list):
+                continue
+            annotation_classifier_id = (
+                str(
+                    annotation.get("created_by")
+                    or annotation.get("classifier_id")
+                    or annotation.get("provenance")
+                    or ""
+                )
+                or None
+            )
+            candidates.extend(
+                (prediction, annotation_classifier_id)
+                for prediction in predictions
+                if isinstance(prediction, dict)
+            )
+
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, float]] = set()
+    for prediction, candidate_classifier_id in candidates:
+        label = str(prediction.get("class_name") or "").strip()
+        confidence = prediction.get("confidence")
+        if not label or not isinstance(confidence, int | float):
+            continue
+        numeric_confidence = float(confidence)
+        if not 0.0 <= numeric_confidence <= 1.0:
+            continue
+        # Docling 2.113 writes the same prediction to the primary ``meta``
+        # field and its deprecated ``annotations`` mirror. Primary metadata is
+        # visited first and wins even when the two classifier strings differ.
+        key = (label.casefold(), numeric_confidence)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append(
+            {
+                "classification_label": label,
+                "confidence": numeric_confidence,
+                "classifier_id": classifier_id or candidate_classifier_id,
+            }
+        )
+    rows.sort(
+        key=lambda row: (
+            -float(row["confidence"]),
+            str(row["classification_label"]).casefold(),
+            str(row.get("classifier_id") or ""),
+        )
+    )
+    return rows
+
+
+def _picture_has_classification(item: dict[str, Any]) -> bool:
+    return bool(_picture_classification_rows(item))
+
+
+def _audit_docling_enrichments(
+    doc_dict: dict[str, Any],
+    *,
+    classify_pictures: bool,
+) -> dict[str, Any]:
+    pictures = doc_dict.get("pictures")
+    picture_items = [
+        item for item in (pictures if isinstance(pictures, list) else []) if isinstance(item, dict)
+    ]
+
+    def source_id(item: dict[str, Any], collection: str, index: int) -> str:
+        return str(item.get("self_ref") or f"#/{collection}/{index}")
+
+    picture_ids = [source_id(item, "pictures", index) for index, item in enumerate(picture_items)]
+    classified_picture_ids = [
+        source_id(item, "pictures", index)
+        for index, item in enumerate(picture_items)
+        if _picture_has_classification(item)
+    ]
+    stages = {
+        "picture_classification": _stage_audit(
+            requested=classify_pictures,
+            detected_ids=picture_ids,
+            completed_ids=classified_picture_ids,
+        ),
+    }
+    return {
+        "complete": all(
+            stage["status"] in {"disabled", "not_applicable", "success"}
+            for stage in stages.values()
+        ),
+        "stages": stages,
+    }
+
+
+def _failed_enrichment_audit(
+    *,
+    classify_pictures: bool,
+    status: str,
+) -> dict[str, Any]:
+    stages: dict[str, Any] = {}
+    for name, requested in (("picture_classification", classify_pictures),):
+        stages[name] = {
+            "requested": requested,
+            "status": status if requested else "disabled",
+            "detected_count": 0,
+            "completed_count": 0,
+            "unresolved_count": 0,
+            "unresolved_source_element_ids": [],
+        }
+    return {
+        "complete": not any(stage["requested"] for stage in stages.values()),
+        "stages": stages,
+    }
+
+
 def _docling_cache_key(
     input_pdf: Path,
     version: str,
     configuration: dict[str, Any],
 ) -> str:
     payload = {
-        "cache_version": 1,
+        "cache_version": 2,
         "source_sha256": sha256_file(input_pdf),
         "docling_version": version,
         "configuration": configuration,
@@ -140,14 +461,48 @@ def _docling_cache_key(
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _load_docling_components() -> tuple[Any, Any, Any, Any]:
+def _load_docling_components() -> tuple[Any, Any, Any, Any, Any]:
     """Load the optional integration lazily and keep unit tests dependency-light."""
 
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
-    return InputFormat, PdfPipelineOptions, DocumentConverter, PdfFormatOption
+    from legiverted.extract.docling_pipeline import LegivertedPdfPipeline
+
+    return (
+        InputFormat,
+        PdfPipelineOptions,
+        DocumentConverter,
+        PdfFormatOption,
+        LegivertedPdfPipeline,
+    )
+
+
+def _new_pipeline_options(pipeline_options_type: Any) -> Any:
+    """Build Docling options without materializing forbidden VLM defaults.
+
+    Docling 2.113's normal ``PdfPipelineOptions()`` constructor deep-copies
+    option objects for formula/code, picture-description, and chart VLMs even
+    when their corresponding ``do_*`` flags are false.  The restricted
+    Legiverted pipeline never consumes those fields, so construct the Pydantic
+    model with them explicitly absent instead.  Test doubles are permitted a
+    plain constructor; a real Docling class without this safe construction
+    mechanism is rejected rather than silently weakening policy.
+    """
+
+    model_construct = getattr(pipeline_options_type, "model_construct", None)
+    if callable(model_construct):
+        return model_construct(
+            code_formula_options=None,
+            picture_description_options=None,
+            chart_extraction_options=None,
+        )
+    if str(getattr(pipeline_options_type, "__module__", "")).startswith("docling."):
+        raise ProcessingError(
+            "Installed Docling cannot construct PDF options without forbidden VLM defaults."
+        )
+    return pipeline_options_type()
 
 
 def _status_value(result: Any) -> str:
@@ -264,6 +619,8 @@ def _materialize_visual_items(
     output_root: Path,
     figures_dir: Path,
     tables_dir: Path,
+    *,
+    classifier_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     figure_rows: list[dict[str, Any]] = []
     table_rows: list[dict[str, Any]] = []
@@ -299,6 +656,7 @@ def _materialize_visual_items(
             counters[label] += 1
             item_id = f"DOCLING-{label.upper()}-{counters[label]:04d}"
             destination_dir = figures_dir if label == "picture" else tables_dir
+            destination_dir.mkdir(parents=True, exist_ok=True)
             target = destination_dir / f"{item_id.lower()}.png"
             pixmap = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), clip=rect, alpha=False)
             pixmap.save(target)
@@ -314,6 +672,17 @@ def _materialize_visual_items(
                 "captions": node.get("captions"),
             }
             if label == "picture":
+                classifications = _picture_classification_rows(node, classifier_id=classifier_id)
+                row.update(
+                    {
+                        "source_element_id": node.get("self_ref"),
+                        "docling_provenance": prov_list,
+                        "picture_classifications": classifications,
+                        "classification_provenance_resolved": bool(
+                            classifications and node.get("self_ref")
+                        ),
+                    }
+                )
                 figure_rows.append(row)
             else:
                 table_rows.append(row)
@@ -333,6 +702,8 @@ def run_docling_detailed(
     page_batch_size: int = 1,
     cache_enabled: bool = True,
     cache_dir: Path | None = None,
+    classify_pictures: bool = False,
+    picture_images_scale: float = 2.0,
 ) -> DoclingRunResult:
     available = docling_available()
     status = ToolStatus(name="docling", enabled=enabled, available=available, required=required)
@@ -341,6 +712,66 @@ def run_docling_detailed(
         if required:
             raise DependencyUnavailableError(
                 "Docling is required by the active profile but was disabled."
+            )
+        if classify_pictures:
+            page_count = (
+                source_page_count
+                if source_page_count is not None
+                else _source_page_count(input_pdf)
+            )
+            if page_count < 1:
+                raise ProcessingError("Docling cannot process a PDF with no physical pages.")
+            docling_version: str | None = None
+            if available:
+                with suppress(importlib.metadata.PackageNotFoundError):
+                    docling_version = importlib.metadata.version("docling")
+            enrichment_status = _failed_enrichment_audit(
+                classify_pictures=True,
+                status="unavailable",
+            )
+            coverage = _coverage_record(
+                physical_page_count=page_count,
+                pages_seen=[],
+                provenance_item_count=0,
+                docling_version=docling_version,
+                conversion_status="disabled",
+                configuration={
+                    "pipeline_class": ("legiverted.extract.docling_pipeline.LegivertedPdfPipeline"),
+                    "availability": {
+                        "installed": available,
+                        "enabled": False,
+                        "required": False,
+                    },
+                    "package_versions": _distribution_versions(docling_version),
+                    "pipeline_options": {
+                        "do_formula_enrichment": False,
+                        "do_code_enrichment": False,
+                        "do_picture_description": False,
+                        "do_chart_extraction": False,
+                        "do_picture_classification": True,
+                        "generate_picture_images": False,
+                        "requested_picture_images_scale": picture_images_scale,
+                        "images_scale": picture_images_scale,
+                        "enable_remote_services": False,
+                        "allow_external_plugins": False,
+                    },
+                    "enrichment_models": {"picture_classification": None},
+                    "conversion": {
+                        "page_range": [1, page_count],
+                        "max_num_pages": page_count,
+                    },
+                },
+                error="Docling was disabled while picture classification was configured.",
+            )
+            coverage["enrichment_status"] = enrichment_status
+            coverage["enrichments_complete"] = False
+            extractor_dir.mkdir(parents=True, exist_ok=True)
+            write_json(extractor_dir / "coverage.json", coverage)
+            return DoclingRunResult(
+                status=status,
+                figures=[],
+                tables=[],
+                coverage=coverage,
             )
         return DoclingRunResult(status=status, figures=[], tables=[], coverage=None)
 
@@ -352,6 +783,10 @@ def run_docling_detailed(
 
     if not available:
         status.detail = "Docling is not installed. Run scripts/install_full.sh or install requirements/docling.txt."
+        enrichment_status = _failed_enrichment_audit(
+            classify_pictures=classify_pictures,
+            status="unavailable",
+        )
         coverage = _coverage_record(
             physical_page_count=page_count,
             pages_seen=[],
@@ -359,10 +794,27 @@ def run_docling_detailed(
             docling_version=None,
             conversion_status="unavailable",
             configuration={
+                "pipeline_class": ("legiverted.extract.docling_pipeline.LegivertedPdfPipeline"),
                 "availability": {
                     "installed": False,
                     "enabled": True,
                     "required": required,
+                },
+                "package_versions": _distribution_versions(None),
+                "pipeline_options": {
+                    "do_formula_enrichment": False,
+                    "do_code_enrichment": False,
+                    "do_picture_description": False,
+                    "do_chart_extraction": False,
+                    "do_picture_classification": classify_pictures,
+                    "generate_picture_images": False,
+                    "requested_picture_images_scale": picture_images_scale,
+                    "images_scale": picture_images_scale if classify_pictures else 1.0,
+                    "enable_remote_services": False,
+                    "allow_external_plugins": False,
+                },
+                "enrichment_models": {
+                    "picture_classification": None,
                 },
                 "conversion": {
                     "page_range": [1, page_count],
@@ -371,6 +823,8 @@ def run_docling_detailed(
             },
             error=status.detail,
         )
+        coverage["enrichment_status"] = enrichment_status
+        coverage["enrichments_complete"] = enrichment_status["complete"]
         extractor_dir.mkdir(parents=True, exist_ok=True)
         write_json(extractor_dir / "coverage.json", coverage)
         if required:
@@ -384,29 +838,83 @@ def run_docling_detailed(
     status.version = docling_version
     conversion_batch_size = page_batch_size
     requested_batches = _page_ranges(page_count, conversion_batch_size)
-    configuration: dict[str, Any] = {
-        "pipeline_options": {
-            "do_ocr": False,
-            "do_table_structure": True,
-            "enable_remote_services": False,
-            "allow_external_plugins": False,
-            "generate_page_images": False,
-            "generate_picture_images": False,
-            "ocr_batch_size": 1,
-            "layout_batch_size": 1,
-            "table_batch_size": 1,
-            "queue_max_size": 2,
-            "accelerator_num_threads": 2,
-        },
-        "conversion": {
-            "page_range": [1, page_count],
-            "page_batch_size": conversion_batch_size,
-            "requested_batches": [list(page_range) for page_range in requested_batches],
-            "max_num_pages": page_count,
-            "raises_on_error": True,
-        },
-    }
+    converter_invoked = False
+    try:
+        (
+            InputFormat,
+            PdfPipelineOptions,
+            DocumentConverter,
+            PdfFormatOption,
+            LegivertedPdfPipeline,
+        ) = _load_docling_components()
+        pipeline_options = _new_pipeline_options(PdfPipelineOptions)
+        _configure_pipeline_options(
+            pipeline_options,
+            classify_pictures=classify_pictures,
+            picture_images_scale=picture_images_scale,
+        )
+        configuration = _configuration_record(
+            pipeline_options=pipeline_options,
+            docling_version=docling_version,
+            page_count=page_count,
+            conversion_batch_size=conversion_batch_size,
+            requested_batches=requested_batches,
+            requested_picture_images_scale=picture_images_scale,
+        )
+    except Exception as exc:
+        exception_type = type(exc).__name__
+        status.detail = f"Docling failed with {exception_type}."
+        enrichment_status = _failed_enrichment_audit(
+            classify_pictures=classify_pictures,
+            status="unavailable",
+        )
+        configuration = {
+            "pipeline_class": "legiverted.extract.docling_pipeline.LegivertedPdfPipeline",
+            "package_versions": _distribution_versions(docling_version),
+            "pipeline_options": {
+                "do_formula_enrichment": False,
+                "do_code_enrichment": False,
+                "do_picture_description": False,
+                "do_chart_extraction": False,
+                "do_picture_classification": classify_pictures,
+                "generate_picture_images": False,
+                "requested_picture_images_scale": picture_images_scale,
+                "images_scale": picture_images_scale if classify_pictures else 1.0,
+                "enable_remote_services": False,
+                "allow_external_plugins": False,
+            },
+            "enrichment_models": {
+                "picture_classification": None,
+            },
+            "conversion": {
+                "page_range": [1, page_count],
+                "page_batch_size": conversion_batch_size,
+                "requested_batches": [list(value) for value in requested_batches],
+                "max_num_pages": page_count,
+                "raises_on_error": True,
+            },
+        }
+        coverage = _coverage_record(
+            physical_page_count=page_count,
+            pages_seen=[],
+            provenance_item_count=0,
+            docling_version=docling_version,
+            conversion_status="exception",
+            configuration=configuration,
+            error=exception_type,
+        )
+        coverage["enrichment_status"] = enrichment_status
+        coverage["enrichments_complete"] = enrichment_status["complete"]
+        write_json(extractor_dir / "coverage.json", coverage)
+        if required:
+            raise ProcessingError(status.detail) from exc
+        return DoclingRunResult(status=status, figures=[], tables=[], coverage=coverage)
+
     cache_key = _docling_cache_key(input_pdf, docling_version, configuration)
+    classifier_metadata = configuration["enrichment_models"]["picture_classification"]
+    classifier_id = _classifier_identifier(
+        classifier_metadata if isinstance(classifier_metadata, dict) else None
+    )
     active_cache = cache_dir or output_root.parent / ".legiverted-cache" / "docling"
     cache_root = active_cache / cache_key
     cached_document = cache_root / "document.json"
@@ -425,6 +933,7 @@ def run_docling_detailed(
             isinstance(cached_record, dict)
             and isinstance(cached_doc_dict, dict)
             and cached_record.get("complete") is True
+            and cached_record.get("enrichments_complete") is True
             and int(cached_record.get("physical_page_count", 0)) == page_count
         ):
             coverage = dict(cached_record)
@@ -435,7 +944,12 @@ def run_docling_detailed(
             shutil.copy2(cached_markdown, extractor_dir / "document.md")
             write_json(extractor_dir / "coverage.json", coverage)
             figures, tables = _materialize_visual_items(
-                cached_doc_dict, input_pdf, output_root, figures_dir, tables_dir
+                cached_doc_dict,
+                input_pdf,
+                output_root,
+                figures_dir,
+                tables_dir,
+                classifier_id=classifier_id,
             )
             write_jsonl(extractor_dir / "figures.jsonl", figures)
             write_jsonl(extractor_dir / "tables.jsonl", tables)
@@ -451,33 +965,13 @@ def run_docling_detailed(
                 tables=tables,
                 coverage=coverage,
             )
-    converter_invoked = False
     try:
-        InputFormat, PdfPipelineOptions, DocumentConverter, PdfFormatOption = (
-            _load_docling_components()
-        )
-
-        pipeline_options = PdfPipelineOptions()
-        # Legiverted conditionally produces an OCR-enriched derivative before this
-        # optional structural pass. Re-running Docling OCR wastes memory on
-        # born-digital PDFs and can exhaust the native parser on Windows.
-        pipeline_options.do_ocr = False
-        pipeline_options.do_table_structure = True
-        pipeline_options.enable_remote_services = False
-        pipeline_options.allow_external_plugins = False
-        pipeline_options.generate_page_images = False
-        pipeline_options.generate_picture_images = False
-        # Docling's defaults can keep a large number of parsed pages and model
-        # inputs in flight. A small, bounded queue avoids native ``bad_alloc``
-        # failures on long PDFs while retaining the complete structural pass.
-        pipeline_options.ocr_batch_size = 1
-        pipeline_options.layout_batch_size = 1
-        pipeline_options.table_batch_size = 1
-        pipeline_options.queue_max_size = 2
-        pipeline_options.accelerator_options.num_threads = 2
         converter = DocumentConverter(
             format_options={
-                InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options),
+                InputFormat.PDF: PdfFormatOption(
+                    pipeline_options=pipeline_options,
+                    pipeline_cls=LegivertedPdfPipeline,
+                ),
             }
         )
         converter_invoked = True
@@ -523,6 +1017,11 @@ def run_docling_detailed(
                 }
             )
 
+        # The converter owns the initialized classifier and structural models.
+        # Release it as soon as the last bounded batch has finished; exported
+        # Docling documents below contain no live model/page-backend objects.
+        del converter
+
         concatenated_to_physical = _concatenated_to_physical_page_map(documents)
         document = _merge_docling_documents(documents)
         if document is None:
@@ -532,6 +1031,10 @@ def run_docling_detailed(
             doc_dict = document.export_to_dict()
             _restore_physical_page_numbers(doc_dict, concatenated_to_physical)
             markdown = document.export_to_markdown()
+        enrichment_status = _audit_docling_enrichments(
+            doc_dict,
+            classify_pictures=classify_pictures,
+        )
         pages_seen, provenance_item_count = _item_provenance_pages(doc_dict)
         batch_statuses = [str(batch["status"]) for batch in batch_results]
         if batch_statuses and all(batch_status == "success" for batch_status in batch_statuses):
@@ -548,6 +1051,14 @@ def run_docling_detailed(
             conversion_status=conversion_status,
             configuration=configuration,
         )
+        if classify_pictures and not coverage["complete"]:
+            # ``not_applicable`` is truthful only after every requested page
+            # was successfully examined. A failed/partial conversion cannot
+            # establish that the missing pages contained no pictures.
+            picture_stage = enrichment_status["stages"]["picture_classification"]
+            picture_stage["status"] = "failed"
+            picture_stage["evaluation_complete"] = False
+            enrichment_status["complete"] = False
         coverage["batch_results"] = batch_results
         reliable_pages = sorted(
             {
@@ -564,21 +1075,29 @@ def run_docling_detailed(
         coverage["unreliable_pages"] = sorted(set(range(1, page_count + 1)) - set(reliable_pages))
         coverage["cache_key"] = cache_key
         coverage["cache_hit"] = False
+        coverage["enrichment_status"] = enrichment_status
+        coverage["enrichments_complete"] = enrichment_status["complete"]
         write_json(extractor_dir / "document.json", doc_dict)
         (extractor_dir / "document.md").write_text(markdown, encoding="utf-8", newline="\n")
         write_json(extractor_dir / "coverage.json", coverage)
-        if cache_enabled and coverage["complete"]:
+        if cache_enabled and coverage["complete"] and enrichment_status["complete"]:
             atomic_write_json(cached_document, doc_dict)
             atomic_write_bytes(cached_markdown, markdown.encode("utf-8"))
             atomic_write_json(cached_coverage, coverage)
         figures, tables = _materialize_visual_items(
-            doc_dict, input_pdf, output_root, figures_dir, tables_dir
+            doc_dict,
+            input_pdf,
+            output_root,
+            figures_dir,
+            tables_dir,
+            classifier_id=classifier_id,
         )
         write_jsonl(extractor_dir / "figures.jsonl", figures)
         write_jsonl(extractor_dir / "tables.jsonl", tables)
         status.executed = True
         page_coverage_complete = bool(coverage["page_coverage_complete"])
         conversion_successful = conversion_status == "success"
+        enrichments_complete = bool(enrichment_status["complete"])
         if not page_coverage_complete:
             status.detail = (
                 "DOCLING_PAGE_COVERAGE_MISMATCH: "
@@ -590,6 +1109,18 @@ def run_docling_detailed(
         elif not conversion_successful:
             status.detail = (
                 f"Docling conversion did not report success: conversion_status={conversion_status}."
+            )
+            if required:
+                raise ProcessingError(status.detail)
+        elif not enrichments_complete:
+            failed_stages = sorted(
+                name
+                for name, stage in enrichment_status["stages"].items()
+                if stage["status"] == "failed"
+            )
+            status.detail = (
+                "DOCLING_ENRICHMENT_FAILED: requested enrichment did not produce "
+                f"groundable output for {', '.join(failed_stages)}."
             )
             if required:
                 raise ProcessingError(status.detail)
@@ -619,6 +1150,12 @@ def run_docling_detailed(
             configuration=configuration,
             error=exception_type,
         )
+        enrichment_status = _failed_enrichment_audit(
+            classify_pictures=classify_pictures,
+            status="failed",
+        )
+        coverage["enrichment_status"] = enrichment_status
+        coverage["enrichments_complete"] = enrichment_status["complete"]
         write_json(extractor_dir / "coverage.json", coverage)
         if required:
             raise ProcessingError(status.detail) from exc

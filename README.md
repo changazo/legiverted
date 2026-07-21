@@ -6,9 +6,9 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Legiverted turns a research PDF into a reproducible directory designed for retrieval, quotation, audit, and downstream agent use. It separates immutable native evidence from deterministic semantic reconciliation and agent-facing retrieval. The output preserves physical PDF page boundaries, stable block identifiers, page labels, printed page tokens, coordinates, raw page text, page renders, reconciled reading order, local OCR regions, canonical figures and tables, page-safe chunks, truthful QA states, and complete processing provenance.
+Legiverted turns a research PDF into a reproducible directory designed for retrieval, quotation, audit, and downstream agent use. It separates immutable native evidence from deterministic semantic reconciliation and agent-facing retrieval. The output preserves physical PDF page boundaries, stable block identifiers, page labels, printed page tokens, coordinates, raw page text, page renders, reconciled reading order, local OCR regions, canonical figures and tables, local Docling picture classifications, page-safe chunks, truthful QA states, and complete processing provenance.
 
-Legiverted contains **no LLM feature**. It does not require an API key, does not send documents to a model provider, and does not use generative rewriting in the canonical extraction path.
+Legiverted contains **no LLM or VLM feature**. It does not require an API key, does not send documents to a model provider, and does not use generative rewriting in the canonical extraction path.
 
 ## Why Legiverted exists
 
@@ -193,6 +193,7 @@ processed/
     |   |-- vector_visuals.jsonl
     |   |-- embedded_images.jsonl
     |   |-- visual_assets.jsonl
+    |   |-- picture_classifications.jsonl
     |   |-- figures.jsonl
     |   |-- canonical_figures.jsonl
     |   |-- tables.jsonl
@@ -250,12 +251,12 @@ This is the semantic corpus form. `native_exact_page_bounded.*` retains native p
 
 ## Processing profiles
 
-| Profile | Evidence | Semantic reconciliation | Raster regions | Docling | GROBID | Intended use |
-|---|---:|---:|---:|---:|---:|---|
-| `fast` | yes | deterministic geometry | no | no | no | Fast local extraction of born-digital PDFs |
-| `standard` | yes | Docling/geometry | automatic | optional | no | General document processing |
-| `academic` | yes | Docling/geometry | automatic | optional | optional local service | Research papers and bibliographies |
-| `strict-citation` | yes | Docling/geometry with stricter confidence | automatic | optional | optional local service | Quotation and page-level audit |
+| Profile | Evidence | Semantic reconciliation | Raster regions | Docling | Picture classification | GROBID | Intended use |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `fast` | yes | deterministic geometry | no | no | off | no | Fast local extraction of born-digital PDFs |
+| `standard` | yes | Docling/geometry | automatic | optional | off | no | General document processing |
+| `academic` | yes | Docling/geometry | automatic | optional | on | optional local service | Research papers and bibliographies |
+| `strict-citation` | yes | Docling/geometry with stricter confidence | automatic | optional | on | optional local service | Quotation and page-level audit |
 
 "Optional" means the profile attempts the local component when installed or reachable, records its status and coverage, and continues through a deterministic fallback when allowed. A custom YAML configuration can mark a component as required.
 
@@ -278,6 +279,8 @@ docling:
   required: true
   page_batch_size: 1
   cache_enabled: true
+  classify_pictures: true
+  picture_images_scale: 2.0
 semantic:
   prefer_docling: true
   exclude_furniture: true
@@ -298,7 +301,7 @@ Configuration rejects unknown keys. OCR preprocessing, word boxes, content-addre
 Legiverted does not move directly from raw PyMuPDF blocks to retrieval chunks:
 
 1. The **evidence layer** preserves the original/hash, native text, physical order, spans/fonts, bounding boxes, embedded assets, internal labels, and page renders.
-2. The **reconciled semantic layer** combines reliable Docling structure with global page/geometry/text/role mappings, or uses a region-aware geometric fallback. It persists mapping/order diagnostics, roles and furniture, raster OCR, vector-visual regions, canonical figures/tables, typed notes, and optional paragraph continuations.
+2. The **reconciled semantic layer** combines reliable Docling structure with global page/geometry/text/role mappings, or uses a region-aware geometric fallback. It persists mapping/order diagnostics, roles and furniture, raster OCR, vector-visual regions, local picture classifications, canonical figures/tables, typed notes, and optional paragraph continuations.
 3. The **retrieval layer** emits dual corpora, semantic page-safe chunks, optional cross-page assemblies, citation metadata, scoped quality, and an artifact registry.
 
 Extractor responsibilities remain separate:
@@ -306,7 +309,7 @@ Extractor responsibilities remain separate:
 - **pypdf**: metadata and internal page labels.
 - **PyMuPDF**: physical/native pages, text blocks, spans, fonts, bounding boxes, embedded raster images, and page renders.
 - **OCRmyPDF and Tesseract**: optional local document/region OCR derivatives; native text is never overwritten.
-- **Docling**: optional local structure and reading order, with full-page-range provenance audit and figure/table materialization.
+- **Docling**: optional local structure, reading order, figure/table materialization, and non-generative picture classification, with full-page-range provenance audit.
 - **GROBID**: optional local TEI, bibliography, and note extraction for academic documents.
 
 Docling and GROBID raw outputs remain under `extractors/`. See [Architecture](docs/ARCHITECTURE.md).
@@ -325,9 +328,23 @@ Legiverted determines the physical page count before conversion, explicitly requ
 
 Incomplete optional coverage emits `DOCLING_PAGE_COVERAGE_MISMATCH` and falls back geometrically. If Docling is marked `required: true`, incomplete coverage fails with a nonzero exit.
 
+### Local picture classification
+
+The `academic` and `strict-citation` profiles enable Docling's local, non-generative picture classifier; `fast` and `standard` keep it disabled. Custom YAML can set `docling.classify_pictures` and `docling.picture_images_scale` independently. With pinned Docling 2.113, classification uses page-backend crops at the configured scale, so `generate_picture_images` remains `false` and large intermediate images are not retained. Compiled classifier inference is disabled for portable Windows/Linux/macOS operation.
+
+Legiverted selects a restricted Docling pipeline that constructs only the permitted layout, table, reading-order, hierarchy, and optional picture-classification stages. It bypasses Docling's constructors for disabled generative enrichments rather than relying only on `enabled: false` flags.
+
+`structured/picture_classifications.jsonl` stores each Docling source element ID, physical page and converted bounding box, predicted label/score, resolved classifier repository/revision identifier, linked raw asset and canonical figure when resolvable, link confidence, warnings, and explicit unresolved state. The same optional metadata can appear on raw visual and canonical-figure records. Labels such as chart, diagram, photograph, logo, signature, or decorative image are semantic signals only: classification alone cannot promote an asset to a scholarly figure. A confident furniture-like label may support existing caption, geometry, containment, duplication, and page-furniture gates, but the raw asset is never erased.
+
+Remote services and external plugins remain disabled. Classifier weights may require one initial download, but document content is not sent to an API or hosted inference service. The supported classifier is pinned to an immutable model snapshot; its repository, snapshot revision, configuration, and effective settings appear in Docling coverage, processing provenance, reports, records, and the content-addressed cache key.
+
+Formula/code enrichment is not part of v0.4.0 because the supported Docling implementation is VLM-backed: `do_formula_enrichment` and `do_code_enrichment` are forced `false`, their stages are omitted from Legiverted's restricted pipeline, and they have no supported YAML keys or derived canonical layers. Picture descriptions and generative chart extraction are likewise disabled and omitted.
+
 ## Figures and tables
 
 Raw visual assets and scholarly figures are separate concepts: one figure found by multiple extractors, or several panels governed by one caption, can become one canonical figure while retaining every source asset. Use `visual_asset_count` for extractor assets and `canonical_figure_count` for scholarly figures.
+
+Picture classification contributes optional semantic metadata to this reconciliation but never overrides the existing scholarly-figure gates. Conflicting, low-confidence, or unlinked classifications remain explicit QA findings rather than silently changing a figure decision.
 
 Vertical panels are grouped only when an explicit subfigure caption, alignment, proximity, and orientation agree; the canonical record reports `spatial_multipanel_group`. Drawing-heavy page branding or promotional regions remain raw vector evidence with `LIKELY_PAGE_FURNITURE` and are not promoted to scholarly figures merely because they are large.
 
@@ -335,7 +352,7 @@ A shallow legend or colorbar emitted as a separate raster may join a much larger
 
 Canonical tables retain caption, page/bounding box, extractor provenance, cell grid, crop, confidence, and warnings. They export JSON, Markdown, HTML with spans, and CSV only when rectangular and lossless. Semantic corpora include anchors to the canonical bundles.
 
-When Docling does not link a table caption directly, 0.3.1 may resolve a nearby caption using page-local geometry, orientation, distance, and a strict `Table`-caption pattern. Narrative references and `Figure` captions are rejected. A table with a valid grid but no reliable caption emits `TABLE_CAPTION_ASSOCIATION_RISK` separately from `TABLE_STRUCTURE_MISSING`.
+When Docling does not link a table caption directly, Legiverted may resolve a nearby caption using page-local geometry, orientation, distance, and a strict `Table`-caption pattern. Narrative references and `Figure` captions are rejected. A table with a valid grid but no reliable caption emits `TABLE_CAPTION_ASSOCIATION_RISK` separately from `TABLE_STRUCTURE_MISSING`.
 
 Drawing-heavy vector regions are recorded separately in `structured/vector_visuals.jsonl`. Detection helps keep chart, diagram, and advertisement text from contaminating ordinary chunks, but does not equate every vector region with a scholarly figure or reconstruct arbitrary graphics.
 
@@ -422,7 +439,7 @@ The default service is local-only. Bibliographic consolidation is disabled by de
 
 Document OCR uses conservative native-text diagnostics. When triggered, OCRmyPDF produces a searchable derivative. Region-level detection finds screenshot/document-like raster areas with little overlapping native text, including mixed pages where a native caption would defeat a page-character threshold and wide text-bearing strips that occupy at least 5% of the page by default. Local Tesseract output is stored as a derived region linked to its page, bounding box, source asset/render and hash, engine/version, languages, parameters, preprocessing, confidence, and content-addressed cache provenance. Optional word records retain text, confidence, and page-coordinate boxes.
 
-If the configured page-segmentation mode is weak, 0.3.1 retries a deterministic, aspect-aware set of local Tesseract modes and selects an attempt only when confidence, text coverage, and cross-attempt consensus support it. The record persists every attempt summary, the selected mode and score, an explicit `outcome`, `usable_for_semantics`, and `residual_risk`. OCR that duplicates native text can resolve the visual risk without being inserted into the semantic corpus a second time.
+If the configured page-segmentation mode is weak, Legiverted retries a deterministic, aspect-aware set of local Tesseract modes and selects an attempt only when confidence, text coverage, and cross-attempt consensus support it. The record persists every attempt summary, the selected mode and score, an explicit `outcome`, `usable_for_semantics`, and `residual_risk`. OCR that duplicates native text can resolve the visual risk without being inserted into the semantic corpus a second time.
 
 Neither document OCR nor region OCR replaces `source/original.pdf`, `pages_raw/`, native block text, or physical order. Failed, unavailable, or low-confidence region OCR preserves the risk record and emits `RASTER_TEXT_RISK`.
 
@@ -446,7 +463,7 @@ Each output includes:
 - complete resolved configuration;
 - component versions, execution status, and Docling page coverage/configuration;
 - timestamps;
-- page, block, chunk, mapping/diagnostic, OCR, vector visual, note, paragraph assembly, raw/canonical visual, table, and QA counts;
+- page, block, chunk, mapping/diagnostic, OCR, vector visual, picture-classification, note, paragraph assembly, raw/canonical visual, table, and QA counts;
 - document/page/chunk quality assessments;
 - `artifact_registry.json` with relative paths, media types, schema references, record counts, and hashes.
 
@@ -454,7 +471,7 @@ Use a specific Git revision and create a deployment lockfile with `uv lock` in t
 
 ## Privacy and network behavior
 
-Legiverted has no LLM integration, optional LLM feature, cloud inference path, or API-key configuration. Persistent artifacts omit absolute source/home paths and sanitize invocation arguments by default. The immediate CLI response may contain absolute runtime paths for orchestration. Set `record_absolute_paths: true` only when that machine-local disclosure is intentional.
+Legiverted has no LLM integration, generative feature, cloud inference path, or API-key configuration. Docling picture classification is local and non-generative. Persistent artifacts omit absolute source/home paths and sanitize invocation arguments by default. The immediate CLI response may contain absolute runtime paths for orchestration. Set `record_absolute_paths: true` only when that machine-local disclosure is intentional.
 
 Potential network activity is limited to:
 
@@ -474,14 +491,14 @@ Structural validity does not certify semantic completeness. The manifest/process
 - `semantic_order_reliable`: no unresolved reading-order, furniture, or caption-association risk remains;
 - `citation_ready`: all preceding conditions are true.
 
-QA issues include stable issue ID, severity, quality dimension, scope, physical page/chunk when applicable, related block/asset/mapping IDs, message/context, structured evidence, and suggested remediation. Important content codes include `READING_ORDER_COLUMN_INTERLEAVING_RISK`, `DOCLING_PAGE_COVERAGE_MISMATCH`, `RASTER_TEXT_RISK`, `FIGURE_DUPLICATE_RISK`, `FIGURE_CAPTION_ASSOCIATION_RISK`, `TABLE_STRUCTURE_MISSING`, `TABLE_CAPTION_ASSOCIATION_RISK`, `SEMANTIC_CHUNK_FURNITURE_CONTAMINATION`, and `ABSOLUTE_PATH_DISCLOSURE`.
+QA issues include stable issue ID, severity, quality dimension, scope, physical page/chunk when applicable, related block/asset/mapping IDs, message/context, structured evidence, and suggested remediation. Important content codes include `READING_ORDER_COLUMN_INTERLEAVING_RISK`, `DOCLING_PAGE_COVERAGE_MISMATCH`, `RASTER_TEXT_RISK`, `FIGURE_DUPLICATE_RISK`, `FIGURE_CAPTION_ASSOCIATION_RISK`, `TABLE_STRUCTURE_MISSING`, `TABLE_CAPTION_ASSOCIATION_RISK`, `SEMANTIC_CHUNK_FURNITURE_CONTAMINATION`, `ABSOLUTE_PATH_DISCLOSURE`, `PICTURE_CLASSIFICATION_UNAVAILABLE`, `PICTURE_CLASSIFICATION_FAILED`, `PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED`, `PICTURE_CLASSIFICATION_LOW_CONFIDENCE`, `PICTURE_CLASSIFICATION_CONFLICT`, and `ENRICHMENT_ARTIFACT_MISSING_FROM_REGISTRY`.
 
 ## Known limitations
 
 PDF is a presentation format, not a semantic document format. No deterministic parser can guarantee perfect reading order or exact recovery for every PDF. Important limitations include:
 
 - highly irregular, overlapping, or more-than-two-column layouts can still produce uncertain semantic order, which QA reports explicitly;
-- equations can be fragmented into spans;
+- equations and code remain ordinary native/semantic text and can be fragmented into spans; v0.4.0 does not enable Docling formula or code enrichment;
 - vector drawings are detected as drawing-heavy regions, but arbitrary graphics are not fully reconstructed and a region is not automatically a canonical scholarly figure;
 - detected printed page numbers are heuristic and must be checked when confidence is low;
 - local OCR can introduce character errors and cannot certify illegible screenshots;
@@ -517,7 +534,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Project status
 
-Legiverted 0.3.1 is an alpha release using output schema 3.0. Breaking changes may still occur before `1.0.0` and will be called out explicitly. Release regression includes a local suite of seven non-redistributable PDFs; neither inputs nor full outputs are tracked. Open an issue with a minimal public PDF or synthetic reproduction when reporting extraction bugs.
+Legiverted 0.4.0 is an alpha release using output schema 3.0. Breaking changes may still occur before `1.0.0` and will be called out explicitly. Release regression includes a local suite of seven non-redistributable PDFs; neither inputs nor full outputs are tracked. Open an issue with a minimal public PDF or synthetic reproduction when reporting extraction bugs.
 
 ## License
 

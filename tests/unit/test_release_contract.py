@@ -23,7 +23,7 @@ def test_release_version_is_consistent_across_machine_readable_metadata() -> Non
     project = _pyproject()["project"]
     assert isinstance(project, dict)
     version = project["version"]
-    assert version == "0.3.1"
+    assert version == "0.4.0"
     assert _locked_versions()["legiverted"] == version
 
     citation = yaml.safe_load((ROOT / "CITATION.cff").read_text(encoding="utf-8"))

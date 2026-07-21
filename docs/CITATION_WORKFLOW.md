@@ -47,7 +47,7 @@ Use the read-only page join instead of manually opening every JSONL file:
 legiverted inspect-page /path/to/document-output 7 --json
 ```
 
-The result combines page metadata/quality, native evidence blocks, semantic blocks, semantic mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, vector visuals, tables, notes, and page-related QA issues. It supports existing schema-2.0 and schema-3.0 outputs and does not modify them.
+The result combines page metadata/quality, native evidence blocks, semantic blocks, semantic mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, picture classifications, vector visuals, tables, notes, and page-related QA issues. It supports existing schema-2.0 and schema-3.0 outputs and does not modify them.
 
 To isolate page issues only:
 
@@ -98,9 +98,11 @@ Cross-page paragraph assemblies are comprehension aids. Cite their page-safe sou
 
 Use `structured/notes.jsonl` for typed notes and their page/anchor/evidence links. An unresolved or weakly anchored note requires page inspection.
 
-For visuals, distinguish raw assets, vector-visual regions, and canonical scholarly figures. Follow canonical records back to every source asset and caption block. A vector region or nearby logo is not automatically a scholarly figure.
+For visuals, distinguish raw assets, Docling picture classifications, vector-visual regions, and canonical scholarly figures. Follow canonical records back to every source asset and caption block. A classifier label is semantic metadata, not evidence that the asset is a scholarly figure. Confirm its physical page/bounding box, Docling source element, raw-asset/canonical-figure links, confidence, and warnings in `structured/picture_classifications.jsonl`; unresolved, conflicting, or low-confidence classification requires visual inspection. A confident logo/decorative/signature label may support a furniture decision, but neither classification nor a nearby logo can replace the existing caption and geometry gates.
 
 For tables, use the canonical cell-grid JSON plus rendered crop. Markdown/CSV are convenience projections; HTML preserves spans. Verify values and headers visually before exact citation, especially when structure is OCR-derived or warnings remain.
+
+Picture classification does not rewrite or add body text to the semantic corpus. Formula and code enrichment are disabled in v0.4.0, so equations and code must still be verified through native blocks and the original page like any other exact-content claim.
 
 ## 8. Record the verification trail
 

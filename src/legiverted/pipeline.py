@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import importlib.metadata
+import json
 import platform
 import sys
 from datetime import UTC, datetime
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -49,10 +51,15 @@ from legiverted.reconcile.layer import (
     load_docling_document,
 )
 from legiverted.reconcile.notes import reconcile_notes
+from legiverted.reconcile.picture_classifications import (
+    PictureClassificationLayerResult,
+    build_picture_classification_layer,
+)
 from legiverted.reconcile.tables_layer import build_table_layer
 from legiverted.reconcile.visual_text import apply_canonical_visual_roles
 from legiverted.reconcile.visuals import canonicalize_figures
 from legiverted.utils import (
+    atomic_write_bytes,
     git_commit,
     relative_posix,
     sanitize_invocation,
@@ -61,6 +68,8 @@ from legiverted.utils import (
     write_json,
     write_jsonl,
 )
+
+_PICTURE_CLASSIFICATION_SCHEMA = "picture-classification.schema.json"
 
 
 def _distribution_version(name: str) -> str | None:
@@ -163,6 +172,80 @@ def _figure_anchors(
     return anchors
 
 
+def _visual_asset_id(row: dict[str, Any], index: int) -> str:
+    for key in ("asset_id", "image_id", "item_id", "id"):
+        value = row.get(key)
+        if value:
+            return str(value)
+    return f"VISUAL-ASSET-{index:04d}"
+
+
+def _apply_picture_classification_updates(
+    raw_visual_assets: list[dict[str, Any]],
+    canonical_figures: list[dict[str, Any]],
+    layer: PictureClassificationLayerResult,
+) -> None:
+    raw_updates = layer.raw_asset_updates
+    for index, row in enumerate(raw_visual_assets, start=1):
+        update = raw_updates.get(_visual_asset_id(row, index))
+        if update is not None:
+            row.update(update)
+    figure_updates = layer.canonical_figure_updates
+    for row in canonical_figures:
+        figure_id = str(row.get("canonical_figure_id") or "")
+        update = figure_updates.get(figure_id)
+        if update is not None:
+            row.update(update)
+        assets = row.get("assets", [])
+        if not isinstance(assets, list):
+            continue
+        for asset in assets:
+            if not isinstance(asset, dict):
+                continue
+            raw_update = raw_updates.get(str(asset.get("asset_id") or ""))
+            if raw_update is not None:
+                asset.update(raw_update)
+
+
+def _registered_artifact_paths(registry_path: Path) -> set[str]:
+    payload = json.loads(registry_path.read_text(encoding="utf-8"))
+    registry = ArtifactRegistry.model_validate(payload)
+    return {record.path for record in registry.artifacts}
+
+
+def _classifier_model_id(coverage: DoclingCoverage | None) -> str | None:
+    if coverage is None:
+        return None
+    enrichments = coverage.configuration.get("enrichment_models", {})
+    if not isinstance(enrichments, dict):
+        return None
+    metadata = enrichments.get("picture_classification")
+    if not isinstance(metadata, dict):
+        return None
+    repository = str(metadata.get("repo_id") or "").strip()
+    revision = str(metadata.get("revision") or "").strip()
+    name = str(metadata.get("name") or "").strip()
+    if repository and revision:
+        return f"{repository}@{revision}"
+    return repository or name or None
+
+
+def _materialize_picture_classification_schema(output_root: Path) -> Path:
+    """Copy the additive schema into the portable per-document artifact set."""
+
+    package_schema = files("legiverted").joinpath("schemas", "v3", _PICTURE_CLASSIFICATION_SCHEMA)
+    if package_schema.is_file():
+        schema_bytes = package_schema.read_bytes()
+    else:
+        development_schema = (
+            Path(__file__).resolve().parents[2] / "schemas" / "v3" / _PICTURE_CLASSIFICATION_SCHEMA
+        )
+        schema_bytes = development_schema.read_bytes()
+    destination = output_root / "schemas" / "v3" / _PICTURE_CLASSIFICATION_SCHEMA
+    atomic_write_bytes(destination, schema_bytes)
+    return destination
+
+
 def _vector_visual_records(source_pdf: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     with pymupdf.open(source_pdf) as document:
@@ -210,6 +293,7 @@ _ARTIFACT_SCHEMAS = {
     "vector_visuals.jsonl": "vector-visual.schema.json",
     "canonical_figures.jsonl": "canonical-figure.schema.json",
     "canonical_tables.jsonl": "canonical-table.schema.json",
+    "picture_classifications.jsonl": "picture-classification.schema.json",
     "chunks_page_safe.jsonl": "chunk.schema.json",
     "quality_assessments.jsonl": "scoped-quality.schema.json",
     "qa_report.json": "qa-report.schema.json",
@@ -223,6 +307,7 @@ def _write_artifact_registry(root: Path) -> Path:
         if path == registry_path:
             continue
         suffix = path.suffix.casefold()
+        relative_path = relative_posix(path, root)
         media_type = {
             ".json": "application/json",
             ".jsonl": "application/x-ndjson",
@@ -234,14 +319,20 @@ def _write_artifact_registry(root: Path) -> Path:
             ".csv": "text/csv",
             ".html": "text/html",
         }.get(suffix, "application/octet-stream")
+        if path.name.endswith(".schema.json"):
+            media_type = "application/schema+json"
         record_count = None
         if suffix == ".jsonl":
             record_count = sum(1 for line in path.read_bytes().splitlines() if line.strip())
         rows.append(
             ArtifactRecord(
-                path=relative_posix(path, root),
+                path=relative_path,
                 media_type=media_type,
-                schema=_ARTIFACT_SCHEMAS.get(path.name),
+                schema=(
+                    None
+                    if relative_path.startswith("schemas/")
+                    else _ARTIFACT_SCHEMAS.get(path.name)
+                ),
                 record_count=record_count,
                 sha256=sha256_file(path),
             )
@@ -347,6 +438,8 @@ def process_pdf(
         page_batch_size=config.docling.page_batch_size,
         cache_enabled=config.docling.cache_enabled,
         cache_dir=paths.root.parent / ".legiverted-cache" / "docling",
+        classify_pictures=config.docling.classify_pictures,
+        picture_images_scale=config.docling.picture_images_scale,
     )
     tool_statuses.append(docling_result.status)
     docling_coverage = (
@@ -354,6 +447,20 @@ def process_pdf(
         if docling_result.coverage is not None
         else None
     )
+    picture_stage_status = "disabled"
+    if docling_coverage is not None:
+        enrichment_stages = docling_coverage.enrichment_status.get("stages", {})
+        if isinstance(enrichment_stages, dict):
+            picture_stage = enrichment_stages.get("picture_classification")
+            if isinstance(picture_stage, dict):
+                picture_stage_status = str(picture_stage.get("status") or "unknown")
+    picture_classification_requested = bool(
+        config.docling.enabled and config.docling.classify_pictures
+    )
+    picture_classification_effective = bool(
+        picture_classification_requested and picture_stage_status in {"success", "not_applicable"}
+    )
+    classifier_model_id = _classifier_model_id(docling_coverage)
     docling_document = load_docling_document(paths.extractors / "docling" / "document.json")
 
     ocr_regions = detect_and_ocr_raster_regions(
@@ -425,6 +532,19 @@ def process_pdf(
         asset_root=paths.root,
     )
     canonical_figure_rows = list(figure_result.canonical_figures)
+    picture_classification_layer = build_picture_classification_layer(
+        docling_document,
+        pages=pages,
+        raw_visual_assets=raw_visual_assets,
+        canonical_figures=canonical_figure_rows,
+        classification_requested=picture_classification_requested,
+        classifier_model_id=classifier_model_id,
+    )
+    _apply_picture_classification_updates(
+        raw_visual_assets,
+        canonical_figure_rows,
+        picture_classification_layer,
+    )
     canonical_figure_records = _figure_qa_records(canonical_figure_rows)
 
     visual_role_counts = apply_canonical_visual_roles(
@@ -536,6 +656,11 @@ def process_pdf(
     )
     write_jsonl(paths.structured / "figures.jsonl", raw_visual_assets)
     write_jsonl(paths.structured / "canonical_figures.jsonl", canonical_figure_rows)
+    write_jsonl(
+        paths.structured / "picture_classifications.jsonl",
+        picture_classification_layer.rows,
+    )
+    _materialize_picture_classification_schema(paths.root)
     write_jsonl(paths.structured / "tables.jsonl", docling_result.tables)
     write_jsonl(paths.structured / "canonical_tables.jsonl", table_layer.structured_rows)
 
@@ -551,6 +676,7 @@ def process_pdf(
                 vector_visuals=vector_visuals,
                 canonical_figures=canonical_figure_rows,
                 canonical_tables=table_layer.structured_rows,
+                picture_classifications=picture_classification_layer.rows,
             )
         except Exception as exc:
             tool_statuses.append(
@@ -596,6 +722,7 @@ def process_pdf(
             "vector_visuals": len(vector_visuals),
             "canonical_figures": len(canonical_figure_rows),
             "canonical_tables": len(table_layer.canonical_tables),
+            **picture_classification_layer.counts,
             "semantic_mappings": len(semantic_mappings),
             "order_diagnostics": len(order_diagnostics),
             "paragraph_assemblies": len(paragraph_assemblies),
@@ -604,9 +731,24 @@ def process_pdf(
             "footnotes": sum(note.note_class == "scholarly_footnote" for note in notes),
         },
         "visual_role_counts": visual_role_counts,
+        "picture_classification": {
+            "configured": config.docling.classify_pictures,
+            "docling_enabled": config.docling.enabled,
+            "requested": picture_classification_requested,
+            "enabled": picture_classification_requested,
+            "effective": picture_classification_effective,
+            "stage_status": picture_stage_status,
+            "classifier_model_id": classifier_model_id,
+            "picture_images_scale": config.docling.picture_images_scale,
+            "generate_picture_images": False,
+            **picture_classification_layer.counts,
+        },
         "tools": [status.model_dump(mode="json") for status in tool_statuses],
     }
     write_json(processing_report_path, processing_report)
+
+    preliminary_registry_path = _write_artifact_registry(paths.root)
+    registered_artifact_paths = _registered_artifact_paths(preliminary_registry_path)
 
     qa_issues = validate_outputs(
         expected_page_count=inspection.page_count,
@@ -621,6 +763,13 @@ def process_pdf(
         canonical_tables=list(table_layer.qa_records),
         semantic_mappings=semantic_mappings,
         order_diagnostics=order_diagnostics,
+        picture_classifications=list(picture_classification_layer.records),
+        picture_classification_issues=list(picture_classification_layer.issues),
+        registered_artifact_paths=registered_artifact_paths,
+        expected_enrichment_artifacts={
+            "structured/picture_classifications.jsonl",
+            "schemas/v3/picture-classification.schema.json",
+        },
         persisted_artifacts=_persistent_path_audit_targets(paths.root),
         record_absolute_paths=config.record_absolute_paths,
     )
@@ -714,6 +863,10 @@ def process_pdf(
         vector_visual_count=len(vector_visuals),
         canonical_figure_count=len(canonical_figure_rows),
         canonical_table_count=len(table_layer.canonical_tables),
+        classified_picture_count=picture_classification_layer.classified_picture_count,
+        unresolved_picture_classification_count=(
+            picture_classification_layer.unresolved_picture_classification_count
+        ),
         semantic_mapping_count=len(semantic_mappings),
         order_diagnostic_count=len(order_diagnostics),
         paragraph_assembly_count=len(paragraph_assemblies),

@@ -125,6 +125,13 @@ def _make_output(root: Path, *, schema_version: str = "2.0") -> Path:
     _write_jsonl(note_path, [note])
     if schema_version == "3.0":
         _write_jsonl(
+            root / "structured" / "picture_classifications.jsonl",
+            [
+                {"classification_id": "PICCLS-P0001-0001", "page_number": 1},
+                {"classification_id": "PICCLS-P0002-0001", "page_number": 2},
+            ],
+        )
+        _write_jsonl(
             root / "structured" / "semantic_mappings.jsonl",
             [{"mapping_id": "P0001-MAP0001", "page_number": 1, "status": "matched"}],
         )
@@ -232,11 +239,15 @@ def test_inspect_page_json_reads_all_page_scoped_artifacts_without_writing(
         assert payload["order_diagnostics"][0]["diagnostic_id"] == "OD-000001"
         assert payload["paragraph_assemblies"][0]["page_numbers"] == [1, 2]
         assert payload["vector_visuals"][0]["vector_visual_id"] == "VV-P0001-001"
+        assert [row["classification_id"] for row in payload["picture_classifications"]] == [
+            "PICCLS-P0001-0001"
+        ]
     else:
         assert payload["semantic_mappings"] == []
         assert payload["order_diagnostics"] == []
         assert payload["paragraph_assemblies"] == []
         assert payload["vector_visuals"] == []
+        assert payload["picture_classifications"] == []
     assert _snapshot(output) == before
 
 

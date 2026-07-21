@@ -1,6 +1,6 @@
 # Architecture
 
-Legiverted 0.3.1 is a local, deterministic PDF-processing pipeline. It has no LLM feature, generative API, hosted inference service, cloud OCR, API key, or cloud document-processing path. Docling, OCRmyPDF, Tesseract, and GROBID are optional local components.
+Legiverted 0.4.0 is a local, deterministic PDF-processing pipeline. It has no LLM or VLM feature, generative API, hosted inference service, cloud OCR, API key, or cloud document-processing path. Docling, OCRmyPDF, Tesseract, and GROBID are optional local components; Docling picture classification is local and non-generative.
 
 ## Design principles
 
@@ -29,7 +29,8 @@ reconciled semantic layer
   global Docling-to-native mappings and unmatched-element records
   region-aware geometric fallback and order diagnostics
   block roles, repeated furniture, raster-risk OCR, and vector-visual regions
-  canonical figures/tables, typed notes, and cross-page continuations
+  source-grounded picture classifications and canonical figures/tables
+  typed notes and cross-page continuations
   confidence, degradation, and unresolved-provenance records
   |
   v
@@ -106,6 +107,18 @@ Before conversion, Legiverted determines the source page count and explicitly re
 
 A converter return without an exception is not enough. Optional incomplete coverage emits `DOCLING_PAGE_COVERAGE_MISMATCH` and uses deterministic fallback. Required incomplete coverage fails processing. Pages from an unreliable conversion batch cannot supply Docling reading order even when their page numbers were seen.
 
+### Local picture classification
+
+Picture classification is an additive Docling semantic stage. `academic` and `strict-citation` enable it; `fast` and `standard` do not. When enabled, the adapter maps `docling.classify_pictures` to `do_picture_classification`, maps `docling.picture_images_scale` to `images_scale`, and applies the same scale to the classifier's on-demand page-backend crop setting. When disabled, the resolved structural scale remains `1.0` while the requested picture scale stays in provenance/cache inputs. `generate_picture_images` and compiled classifier inference remain `false` for bounded memory and cross-platform operation.
+
+Legiverted selects a restricted Docling pipeline and bypasses the upstream constructors that create disabled generative wrappers. It constructs only permitted page preprocessing, layout, table, reading-order, heading-hierarchy, and optional discriminative picture-classification stages. Remote services and external plugins remain disabled. Formula/code, picture-description, and generative chart stages are absent, not merely disabled after construction.
+
+The classifier is local and non-generative. `extractors/docling/coverage.json`, processing provenance, reports, and the cache key retain the resolved options, classifier repository/revision, Docling version, requested batches, and cache hit/miss. A change in classification enablement, scale, model metadata, or another conversion setting invalidates the compatible Docling cache. Complete outputs enter the cache only after coverage and enrichment auditing succeeds.
+
+`structured/picture_classifications.jsonl` retains stable classification IDs, Docling source element IDs, original Docling boxes/origins/character spans, converted physical-page boxes, label/score/model metadata, bidirectional raw-asset and canonical-figure links, link confidence, warnings, and explicit unresolved state. Matching uses page and geometry; insufficient evidence remains unresolved rather than fabricating an asset link.
+
+Classification is not evidence that a picture is a scholarly figure. It is one input to the existing caption, geometry, containment, duplication, and furniture gates. Confident logo, decorative, or signature labels may support `LIKELY_PAGE_FURNITURE`, but cannot erase the raw asset or independently promote/demote a canonical figure.
+
 ### Mixed native/raster text and OCR
 
 Raster-risk detection operates at page and region level, so a native caption cannot mask substantial text inside a screenshot. It considers image area, native-text density and overlap, visually occupied area, and screenshot/document-like geometry.
@@ -124,6 +137,8 @@ Vector-visual regions are separate from embedded raster assets and canonical sch
 
 Raw visual assets are not scholarly-figure counts. Canonicalization retains all source assets while reconciling duplicates and shared-caption panels using page, geometry, image/perceptual hashes, figure number, caption relationships, orientation, distance, and extractor provenance. Manifests therefore distinguish `visual_asset_count` from `canonical_figure_count`.
 
+Optional picture-classification fields on raw assets and canonical figures preserve predictions and source/link provenance. These fields are backward-compatible semantic metadata; figure membership continues to require the pre-existing visual and caption evidence.
+
 Canonical tables preserve caption, page/geometry, source provenance, cell grid, crop, confidence, and warnings. Bundles contain JSON, Markdown, HTML with row/column spans, and CSV only when rectangular and lossless. Semantic corpora contain anchors to canonical tables. Spatial caption recovery rejects narrative references and figure captions; unresolved table captions carry `TABLE_CAPTION_ASSOCIATION_RISK` even when the grid itself is valid.
 
 ### Notes and continuations
@@ -139,7 +154,7 @@ The retrieval layer exposes two intentionally different corpora:
 - `native_exact_page_bounded`: minimally transformed native extraction in physical order for quotation verification;
 - `semantic_page_bounded`: deterministic reading order and normalization for search, comprehension, and embeddings.
 
-`agent_corpus_page_bounded.*` is the semantic primary alias. `chunks/chunks_page_safe.jsonl` is derived from semantic order, never crosses a physical page, and retains semantic IDs, native evidence IDs/bounding boxes, paragraph IDs, omitted furniture, OCR links, source modes, confidence, and scoped quality. Its semantic blocks resolve onward to explicit mapping records.
+`agent_corpus_page_bounded.*` is the semantic primary alias. `chunks/chunks_page_safe.jsonl` is derived from semantic order, never crosses a physical page, and retains semantic IDs, native evidence IDs/bounding boxes, paragraph IDs, omitted furniture, OCR links, source modes, confidence, and scoped quality. Its semantic blocks resolve onward to explicit mapping records. Picture classifications remain visual metadata and are not flattened into body text or inserted into retrieval chunks.
 
 Semantic text and paragraph assemblies are discovery/comprehension aids. Exact quotations still require verification against native evidence, a page render, or the original PDF.
 
@@ -154,6 +169,8 @@ Quality is derived at document, page, and chunk scopes. Each assessment reports:
 
 Every issue has a stable issue ID, severity, quality dimension, scope, optional physical page/chunk, related IDs, message/context, structured evidence, and suggested remediation. The document result can therefore be structurally valid yet incomplete or unsuitable for citation. Exit code 0 means processing completed under policy; it can coexist with `ok: false` because `ok` mirrors document-level `citation_ready`.
 
+Picture-classification QA uses `PICTURE_CLASSIFICATION_UNAVAILABLE`, `PICTURE_CLASSIFICATION_FAILED`, `PICTURE_CLASSIFICATION_PROVENANCE_UNRESOLVED`, `PICTURE_CLASSIFICATION_LOW_CONFIDENCE`, `PICTURE_CLASSIFICATION_CONFLICT`, and `ENRICHMENT_ARTIFACT_MISSING_FROM_REGISTRY`. Consequences apply at the narrowest visual/page/chunk scope. Optional unavailability does not invalidate unrelated text; a detected visual whose enabled classification cannot be recovered or grounded is not silently certified at the affected scope. Required Docling converts requested classification-stage failure into the existing nonzero failure path while retaining safe diagnostics.
+
 ## Artifact inventory and diagnostics
 
 `artifact_registry.json` is the portable inventory of generated artifacts. Entries use relative paths and record media type, applicable schema, record count, and SHA-256. The registry itself is intentionally not self-hashed.
@@ -165,7 +182,7 @@ legiverted inspect-page /path/to/document-output 7 --json
 legiverted qa /path/to/document-output --page 7 --json
 ```
 
-The page view joins evidence, semantics, mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, vector visuals, tables, notes, scoped quality, and QA issues without reprocessing the PDF.
+The page view joins evidence, semantics, mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, picture classifications, vector visuals, tables, notes, scoped quality, and QA issues without reprocessing the PDF.
 
 ## Path privacy
 

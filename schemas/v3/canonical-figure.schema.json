@@ -27,6 +27,21 @@
             "null"
           ]
         },
+        "picture_classification_ids": {
+          "items": {
+            "pattern": "^PICCLS-P[0-9]{4}-[0-9]{4}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "picture_classifications": {
+          "items": {
+            "$ref": "#/$defs/picture_classification"
+          },
+          "type": "array"
+        },
         "placement_id": {
           "minLength": 1,
           "type": "string"
@@ -65,6 +80,32 @@
         "array",
         "null"
       ]
+    },
+    "picture_classification": {
+      "additionalProperties": false,
+      "properties": {
+        "classification_label": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "classifier_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "classification_label",
+        "confidence",
+        "classifier_id"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/canonical-figure.schema.json",
@@ -135,6 +176,21 @@
     "panel_count": {
       "minimum": 1,
       "type": "integer"
+    },
+    "picture_classification_ids": {
+      "items": {
+        "pattern": "^PICCLS-P[0-9]{4}-[0-9]{4}$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "picture_classifications": {
+      "items": {
+        "$ref": "#/$defs/picture_classification"
+      },
+      "type": "array"
     },
     "source_extractors": {
       "items": {

@@ -51,6 +51,39 @@
   "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/processing-report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "picture_classification": {
+            "properties": {
+              "effective": {
+                "const": true
+              }
+            },
+            "required": [
+              "effective"
+            ]
+          }
+        },
+        "required": [
+          "picture_classification"
+        ]
+      },
+      "then": {
+        "properties": {
+          "picture_classification": {
+            "properties": {
+              "classifier_model_id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "counts": {
       "additionalProperties": false,
@@ -68,6 +101,14 @@
           "type": "integer"
         },
         "chunks": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "classified_pictures": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detected_pictures": {
           "minimum": 0,
           "type": "integer"
         },
@@ -91,6 +132,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "picture_classification_predictions": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "picture_classification_records": {
+          "minimum": 0,
+          "type": "integer"
+        },
         "references": {
           "minimum": 0,
           "type": "integer"
@@ -100,6 +149,10 @@
           "type": "integer"
         },
         "semantic_mappings": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unresolved_picture_classifications": {
           "minimum": 0,
           "type": "integer"
         },
@@ -183,6 +236,87 @@
         "evidence_extraction_source",
         "raster_risk_regions",
         "ocr_regions_generated"
+      ],
+      "type": "object"
+    },
+    "picture_classification": {
+      "additionalProperties": false,
+      "properties": {
+        "classified_pictures": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "classifier_model_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "configured": {
+          "type": "boolean"
+        },
+        "detected_pictures": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "docling_enabled": {
+          "type": "boolean"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "generate_picture_images": {
+          "const": false
+        },
+        "picture_classification_predictions": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "picture_classification_records": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "picture_images_scale": {
+          "maximum": 4.0,
+          "minimum": 0.5,
+          "type": "number"
+        },
+        "requested": {
+          "type": "boolean"
+        },
+        "stage_status": {
+          "enum": [
+            "disabled",
+            "unavailable",
+            "success",
+            "not_applicable",
+            "failed",
+            "unknown"
+          ]
+        },
+        "unresolved_picture_classifications": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "configured",
+        "docling_enabled",
+        "requested",
+        "enabled",
+        "effective",
+        "stage_status",
+        "classifier_model_id",
+        "picture_images_scale",
+        "generate_picture_images",
+        "detected_pictures",
+        "classified_pictures",
+        "unresolved_picture_classifications",
+        "picture_classification_predictions",
+        "picture_classification_records"
       ],
       "type": "object"
     },

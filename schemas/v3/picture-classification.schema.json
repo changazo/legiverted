@@ -1,0 +1,313 @@
+{
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "PictureClassificationPredictionRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "classification_label": {
+          "minLength": 1,
+          "title": "Classification Label",
+          "type": "string"
+        },
+        "classifier_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Classifier Id"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "classification_label",
+        "confidence"
+      ],
+      "title": "PictureClassificationPredictionRecord",
+      "type": "object"
+    },
+    "PictureClassificationProvenanceRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundingBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "coordinate_origin": {
+          "const": "TOPLEFT_PHYSICAL",
+          "title": "Coordinate Origin",
+          "type": "string"
+        },
+        "docling_bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundingBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "docling_charspan": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docling Charspan"
+        },
+        "docling_coordinate_origin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docling Coordinate Origin"
+        },
+        "page_number": {
+          "minimum": 1,
+          "title": "Page Number",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "page_number",
+        "coordinate_origin"
+      ],
+      "title": "PictureClassificationProvenanceRecord",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/picture-classification.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "provenance_resolved": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "raw_asset_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "raw_asset_link_method": {
+            "not": {
+              "const": "unresolved"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "description": "Local Docling picture metadata linked to retained visual assets.",
+  "properties": {
+    "bbox": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "canonical_figure_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Canonical Figure Id"
+    },
+    "canonical_figure_link_method": {
+      "default": "not_linked",
+      "title": "Canonical Figure Link Method",
+      "type": "string"
+    },
+    "classification_id": {
+      "pattern": "^PICCLS-P[0-9]{4}-[0-9]{4}$",
+      "title": "Classification Id",
+      "type": "string"
+    },
+    "link_confidence": {
+      "default": 0.0,
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Link Confidence",
+      "type": "number"
+    },
+    "page_number": {
+      "minimum": 1,
+      "title": "Page Number",
+      "type": "integer"
+    },
+    "picture_classifications": {
+      "items": {
+        "$ref": "#/$defs/PictureClassificationPredictionRecord"
+      },
+      "minItems": 1,
+      "title": "Picture Classifications",
+      "type": "array"
+    },
+    "provenance_resolved": {
+      "default": false,
+      "title": "Provenance Resolved",
+      "type": "boolean"
+    },
+    "raw_asset_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Raw Asset Id"
+    },
+    "raw_asset_link_method": {
+      "default": "unresolved",
+      "title": "Raw Asset Link Method",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0"
+    },
+    "source_element_id": {
+      "minLength": 1,
+      "title": "Source Element Id",
+      "type": "string"
+    },
+    "source_extractor": {
+      "const": "docling",
+      "default": "docling",
+      "title": "Source Extractor",
+      "type": "string"
+    },
+    "source_provenance": {
+      "items": {
+        "$ref": "#/$defs/PictureClassificationProvenanceRecord"
+      },
+      "minItems": 1,
+      "title": "Source Provenance",
+      "type": "array"
+    },
+    "unresolved_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Unresolved Reason"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "classification_id",
+    "page_number",
+    "bbox",
+    "source_extractor",
+    "source_element_id",
+    "source_provenance",
+    "picture_classifications",
+    "raw_asset_id",
+    "raw_asset_link_method",
+    "canonical_figure_id",
+    "canonical_figure_link_method",
+    "link_confidence",
+    "provenance_resolved",
+    "unresolved_reason",
+    "warnings"
+  ],
+  "title": "PictureClassificationRecord",
+  "type": "object"
+}
