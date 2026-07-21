@@ -303,11 +303,15 @@ def table_from_docling(
     declared_rows = data.get("num_rows") if isinstance(data, Mapping) else None
     declared_columns = data.get("num_cols") if isinstance(data, Mapping) else None
     try:
-        row_count = int(declared_rows) if declared_rows is not None else max(
-            cell.row + cell.row_span for cell in cells
+        row_count = (
+            int(declared_rows)
+            if declared_rows is not None
+            else max(cell.row + cell.row_span for cell in cells)
         )
-        column_count = int(declared_columns) if declared_columns is not None else max(
-            cell.column + cell.column_span for cell in cells
+        column_count = (
+            int(declared_columns)
+            if declared_columns is not None
+            else max(cell.column + cell.column_span for cell in cells)
         )
     except (TypeError, ValueError) as exc:
         raise ValueError("Docling table dimensions are invalid.") from exc
@@ -379,8 +383,7 @@ def table_to_html(table: CanonicalTable) -> str:
     cells_by_origin = {(cell.row, cell.column): cell for cell in table.cells}
     occupied = _HTMLTableParserState()
     lines = [
-        f'<table id="{html.escape(table.table_id, quote=True)}" '
-        f'data-page="{table.page_number}">'
+        f'<table id="{html.escape(table.table_id, quote=True)}" data-page="{table.page_number}">'
     ]
     if table.caption:
         lines.append(f"  <caption>{html.escape(table.caption)}</caption>")

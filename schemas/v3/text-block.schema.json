@@ -1,0 +1,291 @@
+{
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "TextLine": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        "spans": {
+          "items": {
+            "$ref": "#/$defs/TextSpan"
+          },
+          "title": "Spans",
+          "type": "array"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "bbox",
+        "text"
+      ],
+      "title": "TextLine",
+      "type": "object"
+    },
+    "TextSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color"
+        },
+        "flags": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flags"
+        },
+        "font": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "bbox"
+      ],
+      "title": "TextSpan",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/text-block.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bbox": {
+      "$ref": "#/$defs/BoundingBox"
+    },
+    "block_id": {
+      "title": "Block Id",
+      "type": "string"
+    },
+    "block_index": {
+      "minimum": 0,
+      "title": "Block Index",
+      "type": "integer"
+    },
+    "block_type": {
+      "default": "text",
+      "enum": [
+        "text",
+        "image"
+      ],
+      "title": "Block Type",
+      "type": "string"
+    },
+    "docling_element_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Docling Element Ids",
+      "type": "array"
+    },
+    "excluded_from_semantic": {
+      "default": false,
+      "title": "Excluded From Semantic",
+      "type": "boolean"
+    },
+    "lines": {
+      "items": {
+        "$ref": "#/$defs/TextLine"
+      },
+      "title": "Lines",
+      "type": "array"
+    },
+    "page_number": {
+      "minimum": 1,
+      "title": "Page Number",
+      "type": "integer"
+    },
+    "physical_order_index": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "minimum": 0,
+      "title": "Physical Order Index"
+    },
+    "role": {
+      "default": "unknown",
+      "enum": [
+        "title",
+        "author",
+        "byline",
+        "affiliation",
+        "abstract",
+        "heading",
+        "body",
+        "list",
+        "caption",
+        "table_text",
+        "figure_text",
+        "raster_text",
+        "equation",
+        "footnote",
+        "header",
+        "footer",
+        "page_number",
+        "sidebar",
+        "stamp",
+        "advertisement",
+        "unknown"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "role_confidence": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Role Confidence",
+      "type": "number"
+    },
+    "semantic_order_confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Semantic Order Confidence"
+    },
+    "semantic_order_index": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "minimum": 0,
+      "title": "Semantic Order Index"
+    },
+    "semantic_order_source": {
+      "anyOf": [
+        {
+          "enum": [
+            "docling",
+            "geometric_fallback",
+            "native_single_column",
+            "ocr_region"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Semantic Order Source"
+    },
+    "text": {
+      "default": "",
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block_id",
+    "page_number",
+    "block_index",
+    "bbox",
+    "block_type",
+    "text",
+    "lines",
+    "physical_order_index",
+    "semantic_order_index",
+    "semantic_order_source",
+    "semantic_order_confidence",
+    "role",
+    "role_confidence",
+    "excluded_from_semantic",
+    "docling_element_ids"
+  ],
+  "title": "TextBlock",
+  "type": "object"
+}

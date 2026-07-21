@@ -38,7 +38,9 @@ def _parse_references(root: ET.Element) -> list[dict[str, Any]]:
                 break
         rows.append(
             {
-                "reference_id": bibl.attrib.get("{http://www.w3.org/XML/1998/namespace}id", f"REF-{index:04d}"),
+                "reference_id": bibl.attrib.get(
+                    "{http://www.w3.org/XML/1998/namespace}id", f"REF-{index:04d}"
+                ),
                 "title": title,
                 "authors": authors,
                 "doi": doi,
@@ -59,11 +61,69 @@ def _parse_footnotes(root: ET.Element) -> list[dict[str, Any]]:
             continue
         rows.append(
             {
-                "footnote_id": note.attrib.get("{http://www.w3.org/XML/1998/namespace}id", f"FN-{index:04d}"),
+                "footnote_id": note.attrib.get(
+                    "{http://www.w3.org/XML/1998/namespace}id", f"FN-{index:04d}"
+                ),
                 "text": _text(note),
                 "place": place or None,
                 "type": note_type or None,
                 "tei_xml": ET.tostring(note, encoding="unicode"),
+            }
+        )
+    return rows
+
+
+def _coordinates(element: ET.Element) -> tuple[int | None, list[float] | None]:
+    raw = str(element.attrib.get("coords", "")).split(";")[0]
+    parts = raw.split(",")
+    if len(parts) != 5:
+        return None, None
+    try:
+        page_number = int(parts[0])
+        x, y, width, height = (float(value) for value in parts[1:])
+    except (TypeError, ValueError):
+        return None, None
+    return page_number, [x, y, x + width, y + height]
+
+
+def _parse_notes(root: ET.Element) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    candidates: list[tuple[ET.Element, str]] = [
+        (element, "affiliation")
+        for element in root.findall(".//tei:teiHeader//tei:affiliation", TEI_NS)
+    ]
+    for element in root.findall(".//tei:note", TEI_NS):
+        note_type = str(element.attrib.get("type", "")).casefold()
+        # GROBID uses ``note`` internally for raw bibliography/header strings.
+        # Those are already represented by references or header metadata and
+        # must not masquerade as scholarly notes.
+        if note_type in {"raw_reference", "raw_affiliation", "report_type"}:
+            continue
+        candidates.append((element, "note"))
+    for index, (element, fallback_type) in enumerate(candidates, start=1):
+        text = _text(element)
+        if not text:
+            continue
+        note_type = str(element.attrib.get("type", fallback_type))
+        place = str(element.attrib.get("place", ""))
+        key = (text, note_type, place)
+        if key in seen:
+            continue
+        seen.add(key)
+        page_number, bbox = _coordinates(element)
+        rows.append(
+            {
+                "grobid_element_id": element.attrib.get(
+                    "{http://www.w3.org/XML/1998/namespace}id", f"GROBID-NOTE-{index:04d}"
+                ),
+                "text": text,
+                "type": note_type or None,
+                "place": place or None,
+                "page_number": page_number,
+                "bbox": bbox,
+                "marker": element.attrib.get("n"),
+                "tei_xml": ET.tostring(element, encoding="unicode"),
             }
         )
     return rows
@@ -106,7 +166,16 @@ def run_grobid(
                     "consolidateCitations": str(config.consolidate_citations),
                     "includeRawCitations": "1",
                     "includeRawAffiliations": "1",
-                    "teiCoordinates": ["figure", "table", "formula", "ref", "biblStruct"],
+                    "teiCoordinates": [
+                        "figure",
+                        "table",
+                        "formula",
+                        "ref",
+                        "biblStruct",
+                        "persName",
+                        "affiliation",
+                        "note",
+                    ],
                 },
                 timeout=config.timeout_seconds,
             )
@@ -116,20 +185,28 @@ def run_grobid(
         tei_path.write_bytes(response.content)
         root = ET.fromstring(response.content)
         references = _parse_references(root)
-        footnotes = _parse_footnotes(root)
+        notes = _parse_notes(root)
+        footnotes = [
+            note
+            for note in notes
+            if str(note.get("place") or "") in {"foot", "bottom"}
+            or str(note.get("type") or "") in {"footnote", "foot"}
+        ]
         write_jsonl(structured_dir / "references.jsonl", references)
         write_jsonl(structured_dir / "footnotes.jsonl", footnotes)
+        write_jsonl(structured_dir / "grobid_notes.jsonl", notes)
         status.executed = True
-        status.detail = f"Exported TEI with {len(references)} references and {len(footnotes)} footnotes."
+        status.detail = (
+            f"Exported TEI with {len(references)} references and {len(notes)} typed note "
+            "candidates."
+        )
         try:
-            version_response = requests.get(
-                config.url.rstrip("/") + "/api/version", timeout=5
-            )
+            version_response = requests.get(config.url.rstrip("/") + "/api/version", timeout=5)
             if version_response.ok:
                 status.version = version_response.text.strip()
         except requests.RequestException:
             pass
-        return status, references, footnotes
+        return status, references, notes
     except (requests.RequestException, ET.ParseError) as exc:
         status.detail = f"GROBID processing failed: {exc}"
         if config.required:

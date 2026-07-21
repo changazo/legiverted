@@ -1,14 +1,15 @@
 # Architecture
 
+Legiverted 0.3.0 is a local, deterministic PDF-processing pipeline. It has no LLM feature, generative API, hosted inference service, cloud OCR, API key, or cloud document-processing path. Docling, OCRmyPDF, Tesseract, and GROBID are optional local components.
+
 ## Design principles
 
-1. Preserve the source and its physical page boundaries.
-2. Keep native evidence immutable and separately addressable.
-3. Reconcile semantics deterministically without replacing evidence.
-4. Expose uncertainty, degraded extraction, and optional-component failure.
-5. Keep every retrieval record traceable to evidence block IDs and bounding boxes.
-6. Run locally, non-interactively, and without an LLM, hosted inference service, or API key.
-7. Make the CLI safe for unattended human and agent execution.
+1. Preserve source bytes, hashes, physical pages, native text, and geometry as evidence.
+2. Derive semantic structure without mutating or replacing evidence.
+3. Keep every retrieval record traceable to physical pages, native block IDs, and bounding boxes.
+4. Record uncertain mappings, fallback choices, incomplete extraction, and optional-component failure.
+5. Keep citation-safe chunks page bounded even when cross-page continuation metadata is available.
+6. Keep processing non-interactive, scriptable, path-portable, and suitable for unattended agents.
 
 ## Three-layer pipeline
 
@@ -17,49 +18,58 @@ input PDF
   |
   v
 evidence layer
-  validation + SHA-256 + immutable source copy
-  pypdf metadata and internal page labels
-  native PyMuPDF text, spans, fonts, bounding boxes and physical order
-  embedded visual assets, printed-page tokens and page renders
+  immutable source copy + SHA-256
+  physical pages and internal labels
+  native PyMuPDF text, spans, fonts, geometry, and physical order
+  page renders, embedded rasters, vector drawings, and printed-page tokens
   |
   v
 reconciled semantic layer
-  complete-page Docling conversion and provenance audit, when enabled
-  Docling-to-PyMuPDF matching by page, geometry, text and role
-  region-aware geometric reading-order fallback
-  deterministic block-role and repeated-furniture classification
-  mixed-page raster-risk detection and local region OCR
-  canonical figure and table reconciliation
-  confidence, unresolved mappings and degradation records
+  complete-range Docling conversion and coverage/reliability audit
+  global Docling-to-native mappings and unmatched-element records
+  region-aware geometric fallback and order diagnostics
+  block roles, repeated furniture, raster-risk OCR, and vector-visual regions
+  canonical figures/tables, typed notes, and cross-page continuations
+  confidence, degradation, and unresolved-provenance records
   |
   v
 retrieval layer
-  native exact and semantic page-bounded corpora
-  per-page semantic files and table anchors
-  semantic page-safe chunks with evidence provenance
-  references and notes from optional local GROBID
-  truthful QA states, issues and visual overlays
-  manifest and processing report
+  native-exact and semantic page-bounded corpora
+  citation-safe semantic chunks
+  optional paragraph assemblies linked to page-safe segments
+  document/page/chunk quality assessments and QA overlays
+  manifest, processing report, and content-addressed artifact registry
 ```
-
-Docling, Tesseract/OCRmyPDF, and GROBID are local processing components. Legiverted has no LLM path, optional LLM switch, generative API, or cloud inference dependency. A first Docling installation may download model artifacts; processing can be run offline once dependencies and artifacts are present.
 
 ## Evidence layer
 
-The evidence layer is extraction-oriented and must not be rewritten by normalization, OCR, or semantic reconstruction. It contains:
+The evidence layer is extraction-oriented and immutable after capture. It contains:
 
-- `source/original.pdf` and `source/sha256.txt`;
-- source metadata and internal PDF page labels;
-- `pages_raw/page_XXXX.txt` from native physical extraction;
-- `structured/pages.jsonl` and `structured/blocks.jsonl`, including geometry and `physical_order_index`;
-- page renders under `page_images/`;
-- embedded visual assets and their extractor provenance.
+- `source/original.pdf`, `source/sha256.txt`, and PDF metadata;
+- `pages_raw/page_XXXX.txt` in native physical order;
+- `structured/pages.jsonl` and `structured/blocks.jsonl`, including spans, fonts, coordinates, and `physical_order_index`;
+- `page_images/` renders;
+- embedded image assets, raw figure/table detections, vector drawing inputs, internal PDF page labels, and complete source blocks used for printed-page-token detection.
 
-`source/ocr_enriched.pdf`, when produced, is a derivative. Region OCR is also derived evidence and never replaces `raw_text`, native blocks, or `source/original.pdf`.
+`source/ocr_enriched.pdf`, when present, is a derived searchable copy. Region OCR is also derived evidence. Neither may overwrite `source/original.pdf`, native block text, raw page files, physical order, or evidence bounding boxes.
 
 ## Reconciled semantic layer
 
-The semantic layer derives a useful scholarly reading order while retaining exact links to evidence. Each semantic block records at least:
+### Semantic mappings
+
+Docling and native elements are reconciled with a deterministic global matcher using physical page, normalized text similarity, bounding-box overlap/proximity, element role, and sequence consistency. Mapping records live in `structured/semantic_mappings.jsonl` and explicitly represent:
+
+- `one_to_one`;
+- `one_to_many`;
+- `many_to_one`;
+- unresolved native evidence;
+- unresolved Docling elements.
+
+Each resolved mapping records its native and Docling IDs plus text, bounding-box, role, sequence, total scores, confidence, and reason. A semantic block links to its mapping ID and to every contributing evidence block; reconciliation never hides unmatched elements.
+
+### Reading order
+
+Each semantic block records both orders and their provenance:
 
 ```json
 {
@@ -68,61 +78,95 @@ The semantic layer derives a useful scholarly reading order while retaining exac
   "semantic_order_source": "docling",
   "semantic_order_confidence": 0.95,
   "evidence_block_ids": ["P0004-B0013"],
-  "evidence_bboxes": [{"x0": 72.0, "y0": 220.0, "x1": 288.0, "y1": 310.0}]
+  "evidence_bboxes": [{"x0": 72.0, "y0": 220.0, "x1": 288.0, "y1": 310.0}],
+  "mapping_ids": ["P0004-MAP0007"]
 }
 ```
 
 The source hierarchy is:
 
-1. `docling` only when the physical page has complete, reliable Docling provenance and enough native blocks can be reconciled;
-2. `geometric_fallback` for a deterministic, region-aware column layout;
-3. `native_single_column` when the page is reliably single-column;
-4. `ocr_region` for text derived from a detected raster region.
+1. `docling`, only when the page is represented by a reliable Docling conversion batch and native reconciliation meets configured thresholds;
+2. `geometric_fallback`, using deterministic vertical regions and column-aware ordering;
+3. `native_single_column`, when the page is reliably single-column;
+4. `ocr_region`, for derived text from a detected raster region.
 
-The geometric fallback segments a page vertically around full-width material before ordering columns inside each region. Titles, author blocks, full-width headings, spanning figures/tables, captions, footnotes, headers, footers, and side stamps therefore do not force a naive page-wide left-then-right sort.
+The fallback segments the page around full-width interruptions before ordering columns within each region. This represents titles, author blocks, full-width headings, spanning figures/tables, captions, footnotes, headers, footers, sidebars, and side stamps without a page-wide “all left, then all right” shortcut.
 
-Block roles include `title`, `author`, `byline`, `affiliation`, `abstract`, `heading`, `body`, `list`, `caption`, `table_text`, `figure_text`, `footnote`, `header`, `footer`, `page_number`, `sidebar`, `stamp`, and `unknown`. Repeated furniture remains in evidence but is excluded from semantic chunks by default.
+`structured/order_diagnostics.jsonl` explains page-local transitions with region/column identifiers, related mappings, confidence, and reason. Unresolved mappings or suspicious transitions feed the reading-order QA risk rather than silently certifying a page.
 
-## Docling coverage contract
+### Roles and furniture
 
-Before conversion, Legiverted determines the physical page count and explicitly requests the full one-based range. `extractors/docling/coverage.json` records the requested range, pages represented by item provenance, missing and unexpected pages, coverage ratio, conversion status, Docling version, and resolved local configuration.
+Deterministic role classification uses geometry, recurrence, font features, neighbouring blocks, and available Docling roles. Roles include titles, authors/bylines, affiliations, abstracts, headings, body/list text, captions, table/figure text, footnotes, headers, footers, page numbers, sidebars, stamps, advertisements, and unknown text.
 
-A successful converter return is not sufficient. Incomplete coverage emits `DOCLING_PAGE_COVERAGE_MISMATCH`. Optional Docling degrades to deterministic geometric ordering; required Docling causes a nonzero processing failure.
+Repeated furniture stays in evidence and is excluded from semantic chunks by default. Chunks retain the IDs of omitted evidence so exclusion remains auditable.
 
-## Mixed native/raster pages
+### Docling coverage and reliability
 
-Document-wide low-character heuristics cannot detect a screenshot that shares a page with a native caption. Legiverted also evaluates individual image/page-render regions using image area, native-text overlap and density, and screenshot-like geometry. The default 0.05 page-area threshold and aspect-ratio support through 10:1 retain wide prompt/code strips as well as larger document screenshots. Risk regions are preserved under `ocr_regions/` and recorded with page, bounding box, source asset, risk score, OCR engine/version/languages/parameters, text, and confidence when available.
+Before conversion, Legiverted determines the source page count and explicitly requests the complete one-based range. `extractors/docling/coverage.json` records requested/seen/missing/unexpected pages, coverage ratio, item-provenance count, Docling version and configuration, page batches, cache provenance, and reliable/unreliable page lists.
 
-Successful local region OCR contributes a separately identified semantic block. Unavailable, failed, or low-confidence OCR emits `RASTER_TEXT_RISK` and lowers extraction/citation readiness.
+A converter return without an exception is not enough. Optional incomplete coverage emits `DOCLING_PAGE_COVERAGE_MISMATCH` and uses deterministic fallback. Required incomplete coverage fails processing. Pages from an unreliable conversion batch cannot supply Docling reading order even when their page numbers were seen.
 
-## Canonical figures and tables
+### Mixed native/raster text and OCR
 
-Raw visual assets are not scholarly-figure counts. Legiverted retains every extractor asset while reconciling duplicates and panels using page, geometry, image hashes, figure number, caption relationships, and extractor provenance. Manifests therefore distinguish `visual_asset_count` from `canonical_figure_count`.
+Raster-risk detection operates at page and region level, so a native caption cannot mask substantial text inside a screenshot. It considers image area, native-text density and overlap, visually occupied area, and screenshot/document-like geometry.
 
-Canonical tables preserve their caption, page, geometry, extractor provenance, cell grid, visual crop, confidence, and warnings. Bundles include JSON, Markdown, HTML with row/column spans, and CSV only when a lossless rectangular export is possible. Semantic corpora contain anchors to these representations.
+When local Tesseract is available, the selected crop is deterministically preprocessed and OCR output is stored separately in `structured/ocr_regions.jsonl`. Records include page, bounding box, source asset/render and hash, engine/version, languages, parameters, confidence, cache key/hit, preprocessing, text, and optional word-level text/confidence/page-coordinate boxes. The cache key incorporates source-image bytes and every output-affecting OCR setting.
 
-## Retrieval and citation safety
+Unavailable, failed, or low-confidence OCR preserves the risk region, emits `RASTER_TEXT_RISK`, and lowers extraction/citation readiness. OCR never overwrites native text.
 
-The retrieval layer provides two intentionally different corpora:
+### Vector visuals
 
-- `native_exact_page_bounded`: physical/native order with minimally transformed native evidence for quotation verification;
-- `semantic_page_bounded`: deterministic reading order and normalized semantic text for search, comprehension, and embeddings.
+PyMuPDF drawing primitives are grouped deterministically into vector-visual regions. `structured/vector_visuals.jsonl` records page geometry, drawing and primitive counts, text overlap, confidence, risk flags, and source. These records help distinguish text inside charts, diagrams, advertisements, or other drawing-heavy regions from ordinary body prose.
 
-`agent_corpus_page_bounded.*` is the semantic agent-facing alias. `chunks/chunks_page_safe.jsonl` is built from semantic order, never crosses a physical page, and lists semantic IDs, evidence block IDs, evidence bounding boxes, omitted furniture IDs, OCR-region IDs, source modes, and confidence.
+Vector-visual regions are separate from embedded raster assets and canonical scholarly figures. Detection does not reconstruct arbitrary vector graphics or certify their meaning; ambiguous regions remain inspectable and may carry quality warnings.
 
-Semantic chunks are discovery aids. Exact quotations still require verification against native evidence, a page render, or the original PDF.
+### Figures and tables
 
-## Quality model
+Raw visual assets are not scholarly-figure counts. Canonicalization retains all source assets while reconciling duplicates and shared-caption panels using page, geometry, image/perceptual hashes, figure number, caption relationships, orientation, distance, and extractor provenance. Manifests therefore distinguish `visual_asset_count` from `canonical_figure_count`.
 
-Structural file integrity and content quality are independent. QA derives four explicit booleans:
+Canonical tables preserve caption, page/geometry, source provenance, cell grid, crop, confidence, and warnings. Bundles contain JSON, Markdown, HTML with row/column spans, and CSV only when rectangular and lossless. Semantic corpora contain anchors to canonical tables.
 
-- `structurally_valid`: page, marker, ID, and page-safety invariants hold and no structural error is present;
-- `extraction_complete`: structurally valid and no known content gap such as missing Docling pages, unresolved raster text, or missing table structure remains;
-- `semantic_order_reliable`: structurally valid and no unresolved reading-order, furniture, or caption-association risk remains;
-- `citation_ready`: all three preceding conditions are true.
+### Notes and continuations
 
-An output can therefore be structurally valid while incomplete or unsuitable for citation. Every QA issue includes severity, code, optional physical page, related IDs, evidence, and suggested remediation.
+`structured/notes.jsonl` stores evidence-linked affiliations, author notes, correspondence, equal-contribution notes, scholarly footnotes, endnotes, and unresolved notes. Native and optional local GROBID material is classified and anchored deterministically. `structured/footnotes.jsonl` remains a compatibility-oriented subset.
+
+`structured/paragraph_assemblies.jsonl` stores optional deterministic cross-page continuations for comprehension. Each assembly retains page-safe segments, physical pages, semantic/evidence IDs, bounding boxes, source character ranges, confidence, signals, and transformations. Dehyphenation affects only assembled text. Assemblies never replace the native corpus, semantic page files, or page-safe citation chunks.
+
+## Retrieval layer
+
+The retrieval layer exposes two intentionally different corpora:
+
+- `native_exact_page_bounded`: minimally transformed native extraction in physical order for quotation verification;
+- `semantic_page_bounded`: deterministic reading order and normalization for search, comprehension, and embeddings.
+
+`agent_corpus_page_bounded.*` is the semantic primary alias. `chunks/chunks_page_safe.jsonl` is derived from semantic order, never crosses a physical page, and retains semantic IDs, native evidence IDs/bounding boxes, paragraph IDs, omitted furniture, OCR links, source modes, confidence, and scoped quality. Its semantic blocks resolve onward to explicit mapping records.
+
+Semantic text and paragraph assemblies are discovery/comprehension aids. Exact quotations still require verification against native evidence, a page render, or the original PDF.
+
+## Scoped quality model
+
+Quality is derived at document, page, and chunk scopes. Each assessment reports:
+
+- `structurally_valid`;
+- `extraction_complete`;
+- `semantic_order_reliable`;
+- `citation_ready`.
+
+Every issue has a stable issue ID, severity, quality dimension, scope, optional physical page/chunk, related IDs, message/context, structured evidence, and suggested remediation. The document result can therefore be structurally valid yet incomplete or unsuitable for citation. Exit code 0 means processing completed under policy; it can coexist with `ok: false` because `ok` mirrors document-level `citation_ready`.
+
+## Artifact inventory and diagnostics
+
+`artifact_registry.json` is the portable inventory of generated artifacts. Entries use relative paths and record media type, applicable schema, record count, and SHA-256. The registry itself is intentionally not self-hashed.
+
+Two read-only commands inspect existing schema-2.0 or schema-3.0 outputs:
+
+```bash
+legiverted inspect-page /path/to/document-output 7 --json
+legiverted qa /path/to/document-output --page 7 --json
+```
+
+The page view joins evidence, semantics, mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, vector visuals, tables, notes, scoped quality, and QA issues without reprocessing the PDF.
 
 ## Path privacy
 
-Persistent artifacts use the source basename, SHA-256, stable document ID, relative output paths, and sanitized invocation arguments by default. Absolute runtime paths may still appear in the immediate CLI response because the caller needs them. Set `record_absolute_paths: true` only when intentionally archiving machine-local paths; otherwise QA reports `ABSOLUTE_PATH_DISCLOSURE` if a persisted artifact leaks one.
+Persistent artifacts use source basename/hash, stable document ID, relative output paths, and sanitized invocation arguments by default. Absolute runtime paths may appear in the immediate CLI response so callers can locate output. `record_absolute_paths: true` opts into machine-local persistence; otherwise `ABSOLUTE_PATH_DISCLOSURE` reports a leaked source/home path.

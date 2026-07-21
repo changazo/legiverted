@@ -60,6 +60,56 @@ def _validate(
     ).validate(instance)
 
 
+def _resolve_schema(
+    schema: dict[str, Any],
+    root_schema: dict[str, Any],
+    schemas: dict[str, dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    reference = schema.get("$ref")
+    if not isinstance(reference, str):
+        return schema, root_schema
+    if reference.startswith("#/$defs/"):
+        name = reference.removeprefix("#/$defs/")
+        return root_schema["$defs"][name], root_schema
+    target_name = reference.split("#", 1)[0]
+    return schemas[target_name], schemas[target_name]
+
+
+def _project_to_v2(
+    value: Any,
+    schema: dict[str, Any],
+    root_schema: dict[str, Any],
+    schemas: dict[str, dict[str, Any]],
+) -> Any:
+    schema, root_schema = _resolve_schema(schema, root_schema, schemas)
+    if value is None:
+        return None
+    properties = schema.get("properties")
+    if isinstance(value, dict) and isinstance(properties, dict):
+        return {
+            key: _project_to_v2(value[key], definition, root_schema, schemas)
+            for key, definition in properties.items()
+            if key in value and isinstance(definition, dict)
+        }
+    branches = schema.get("anyOf") or schema.get("oneOf")
+    if isinstance(branches, list):
+        for branch in branches:
+            if not isinstance(branch, dict):
+                continue
+            resolved, branch_root = _resolve_schema(branch, root_schema, schemas)
+            branch_type = resolved.get("type")
+            if isinstance(value, dict) and (
+                branch_type == "object" or isinstance(resolved.get("properties"), dict)
+            ):
+                return _project_to_v2(value, resolved, branch_root, schemas)
+            if isinstance(value, list) and branch_type == "array":
+                return _project_to_v2(value, resolved, branch_root, schemas)
+    items = schema.get("items")
+    if isinstance(value, list) and isinstance(items, dict):
+        return [_project_to_v2(item, items, root_schema, schemas) for item in value]
+    return value
+
+
 def _figure_fixture() -> dict[str, Any]:
     result = canonicalize_figures(
         [
@@ -299,7 +349,7 @@ def _fixtures() -> dict[str, dict[str, Any]]:
         "html": "canonical_tables/table-p0001-001.html",
         "csv": "canonical_tables/table-p0001-001.csv",
     }
-    return {
+    fixtures = {
         "manifest.schema.json": manifest.model_dump(mode="json"),
         "process-result.schema.json": result.model_dump(mode="json"),
         "page.schema.json": page.model_dump(mode="json"),
@@ -311,6 +361,13 @@ def _fixtures() -> dict[str, dict[str, Any]]:
         "canonical-figure.schema.json": _figure_fixture(),
         "canonical-table.schema.json": table_fixture,
         "qa-report.schema.json": qa_report,
+    }
+    fixtures["manifest.schema.json"]["schema_version"] = "2.0"
+    fixtures["process-result.schema.json"]["schema_version"] = "2.0"
+    schemas = _schemas()
+    return {
+        name: _project_to_v2(value, schemas[name], schemas[name], schemas)
+        for name, value in fixtures.items()
     }
 
 
@@ -412,9 +469,7 @@ def test_unversioned_v1_schemas_remain_available() -> None:
 def test_schema_export_is_idempotent_and_never_modifies_v1() -> None:
     legacy = sorted(SCHEMA_ROOT.glob("*.schema.json"))
     v2 = sorted(SCHEMA_V2.glob("*.schema.json"))
-    legacy_before = {
-        path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in legacy
-    }
+    legacy_before = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in legacy}
     v2_before = {path.name: path.read_bytes() for path in v2}
     script = SCHEMA_ROOT.parent / "scripts" / "export_schemas.py"
 

@@ -12,8 +12,10 @@ from legiverted.models import (
     OCRRegionRecord,
     PageRecord,
     SemanticBlockRecord,
+    SemanticMappingRecord,
 )
 from legiverted.reconcile.semantic import (
+    DEFAULT_FURNITURE_ROLES,
     DoclingOrderElement,
     ReconciledSemanticDocument,
     reconcile_document,
@@ -53,6 +55,8 @@ def docling_order_elements(
                 continue
             label = str(item.get("label") or collection_name.rstrip("s"))
             element_id = str(item.get("self_ref") or f"#/{collection_name}/{collection_index}")
+            page_boxes: dict[int, list[BoundingBox]] = {}
+            page_sequence: list[int] = []
             for prov in provenance:
                 if not isinstance(prov, dict):
                     continue
@@ -63,9 +67,11 @@ def docling_order_elements(
                     page_number = int(page_number_value)
                 except (TypeError, ValueError):
                     continue
+                if page_number not in page_boxes:
+                    page_boxes[page_number] = []
+                    page_sequence.append(page_number)
                 page_height = page_heights.get(page_number)
                 bbox_data = prov.get("bbox")
-                bbox: BoundingBox | None = None
                 if isinstance(bbox_data, dict) and page_height is not None:
                     left_value = bbox_data.get("l", bbox_data.get("left"))
                     right_value = bbox_data.get("r", bbox_data.get("right"))
@@ -92,12 +98,32 @@ def docling_order_elements(
                         if "BOTTOM" in origin:
                             converted_top = page_height - top
                             converted_bottom = page_height - bottom
-                            top, bottom = min(converted_top, converted_bottom), max(
-                                converted_top, converted_bottom
+                            top, bottom = (
+                                min(converted_top, converted_bottom),
+                                max(converted_top, converted_bottom),
                             )
                         else:
                             top, bottom = min(top, bottom), max(top, bottom)
-                        bbox = BoundingBox(x0=left, y0=top, x1=right, y1=bottom)
+                        page_boxes[page_number].append(
+                            BoundingBox(x0=left, y0=top, x1=right, y1=bottom)
+                        )
+
+            # Docling commonly gives one text item several provenance boxes
+            # (for example, one per wrapped line).  They describe one semantic
+            # element, not duplicate elements.  Reconcile one page-local union
+            # so IDs remain unique and mapping counts stay truthful.
+            for page_number in page_sequence:
+                bboxes = page_boxes[page_number]
+                bbox = (
+                    BoundingBox(
+                        x0=min(value.x0 for value in bboxes),
+                        y0=min(value.y0 for value in bboxes),
+                        x1=max(value.x1 for value in bboxes),
+                        y1=max(value.y1 for value in bboxes),
+                    )
+                    if bboxes
+                    else None
+                )
                 order_index = per_page_order.get(page_number, 0)
                 per_page_order[page_number] = order_index + 1
                 elements.setdefault(page_number, []).append(
@@ -172,7 +198,7 @@ def _insert_ocr_records(
                 semantic_order_index=insertion,
                 semantic_order_source="ocr_region",
                 semantic_order_confidence=min(0.99, (region.confidence or 0.0) / 100.0),
-                role="figure_text",
+                role="raster_text",
                 role_confidence=0.9,
                 text=region.text,
                 evidence_bboxes=[region.bbox],
@@ -198,7 +224,9 @@ def _link_cross_page_continuations(records: list[SemanticBlockRecord]) -> None:
         left, right = current[-1], following[0]
         if left.text.rstrip().endswith((".", "!", "?", ":")):
             continue
-        paragraph_id = left.paragraph_id or f"PAR-{left.page_number:04d}-{left.semantic_order_index + 1:04d}"
+        paragraph_id = (
+            left.paragraph_id or f"PAR-{left.page_number:04d}-{left.semantic_order_index + 1:04d}"
+        )
         left.paragraph_id = paragraph_id
         right.paragraph_id = paragraph_id
         left.continues_to_next_page = True
@@ -212,49 +240,101 @@ def build_semantic_layer(
     docling_coverage: DoclingCoverage | None,
     ocr_regions: list[OCRRegionRecord],
     minimum_docling_mapping_ratio: float = 0.70,
+    minimum_block_order_confidence: float = 0.65,
+    exclude_furniture: bool = True,
 ) -> tuple[list[SemanticBlockRecord], ReconciledSemanticDocument, dict[str, Any]]:
     elements = docling_order_elements(docling_document, pages)
     seen_pages = frozenset(docling_coverage.pages_seen if docling_coverage else [])
+    reliable_pages = frozenset(
+        docling_coverage.reliable_pages
+        if docling_coverage and docling_coverage.reliable_pages
+        else docling_coverage.pages_seen
+        if docling_coverage and docling_coverage.complete
+        else []
+    )
     reconciled = reconcile_document(
         pages,
         docling_elements_by_page=elements,
         complete_docling_pages=seen_pages,
-        reliable_docling_pages=seen_pages,
+        reliable_docling_pages=reliable_pages,
         min_docling_mapping_ratio=minimum_docling_mapping_ratio,
+        min_block_order_confidence=minimum_block_order_confidence,
+        furniture_roles=DEFAULT_FURNITURE_ROLES if exclude_furniture else frozenset(),
     )
     semantic_records: list[SemanticBlockRecord] = []
     report_pages: list[dict[str, Any]] = []
     evidence_lookup = {block.block_id: block for page in pages for block in page.blocks}
     page_lookup = {page.page_number: page for page in pages}
     for reconciled_page in reconciled.pages:
-        page_records = [
-            _semantic_record_from_reconciled(
-                reconciled_page.page_number, index, block
+        mapping_records = [
+            SemanticMappingRecord(
+                mapping_id=record.mapping_id,
+                page_number=record.page_number,
+                relation=record.relationship,
+                status=record.status,
+                evidence_block_ids=list(record.native_block_ids),
+                docling_element_ids=list(record.docling_element_ids),
+                text_score=record.scores.text,
+                bbox_score=record.scores.bbox,
+                role_score=record.scores.role,
+                sequence_score=record.scores.sequence,
+                total_score=record.scores.total,
+                confidence=record.scores.total,
+                reason=record.reason,
             )
+            for record in reconciled_page.mapping_records
+        ]
+        mapping_ids_by_evidence = {
+            evidence_id: [
+                mapping.mapping_id
+                for mapping in mapping_records
+                if evidence_id in mapping.evidence_block_ids
+            ]
+            for evidence_id in {
+                value for mapping in mapping_records for value in mapping.evidence_block_ids
+            }
+        }
+        page_records = [
+            _semantic_record_from_reconciled(reconciled_page.page_number, index, block)
             for index, block in enumerate(reconciled_page.blocks)
         ]
-        page_records = _insert_ocr_records(
-            reconciled_page.page_number, page_records, ocr_regions
-        )
+        page_records = _insert_ocr_records(reconciled_page.page_number, page_records, ocr_regions)
+        for record in page_records:
+            record.semantic_mapping_ids = sorted(
+                {
+                    mapping_id
+                    for evidence_id in record.evidence_block_ids
+                    for mapping_id in mapping_ids_by_evidence.get(evidence_id, [])
+                }
+            )
         semantic_records.extend(page_records)
         page = page_lookup[reconciled_page.page_number]
         page.semantic_text = "\n\n".join(
-            record.text for record in page_records if not record.excluded_from_chunks and record.text
+            record.text
+            for record in page_records
+            if not record.excluded_from_chunks and record.text
         )
         included = [record for record in page_records if not record.excluded_from_chunks]
         sources = {record.semantic_order_source for record in included}
+        page.semantic_order_sources = sorted(sources)
         if "docling" in sources:
             page.semantic_order_source = "docling"
         elif sources == {"native_single_column"}:
             page.semantic_order_source = "native_single_column"
         else:
             page.semantic_order_source = "geometric_fallback"
-        page.semantic_order_confidence = min(
-            (record.semantic_order_confidence for record in included), default=0.0
+        confidence_weights = [max(1, len(record.text.strip())) for record in included]
+        page.semantic_order_confidence = (
+            sum(
+                record.semantic_order_confidence * weight
+                for record, weight in zip(included, confidence_weights, strict=True)
+            )
+            / sum(confidence_weights)
+            if confidence_weights
+            else 0.0
         )
-        if reconciled_page.metrics.column_interleaving_risk:
-            page.semantic_order_confidence = min(page.semantic_order_confidence, 0.60)
         page.semantic_block_ids = [record.semantic_block_id for record in included]
+        page.semantic_mapping_ids = [mapping.mapping_id for mapping in mapping_records]
         page.excluded_furniture_block_ids = list(reconciled_page.omitted_evidence_block_ids)
         by_evidence = {
             evidence_id: record
@@ -283,20 +363,22 @@ def build_semantic_layer(
                 "unresolved_docling_element_ids": list(
                     reconciled_page.unresolved_docling_element_ids
                 ),
+                "mapping_records": [mapping.model_dump(mode="json") for mapping in mapping_records],
                 "regions": [region.to_dict() for region in reconciled_page.regions],
                 "metrics": reconciled_page.metrics.to_dict(),
             }
         )
-    _link_cross_page_continuations(semantic_records)
+    flattened_mapping_records = [
+        mapping for page in report_pages for mapping in page.get("mapping_records", [])
+    ]
     report = {
+        "schema_version": "3.0",
         "pages": report_pages,
         "pages_using_docling_order": [
             page.page_number for page in pages if page.semantic_order_source == "docling"
         ],
         "pages_using_geometric_fallback": [
-            page.page_number
-            for page in pages
-            if page.semantic_order_source == "geometric_fallback"
+            page.page_number for page in pages if page.semantic_order_source == "geometric_fallback"
         ],
         "pages_using_native_single_column": [
             page.page_number
@@ -309,9 +391,8 @@ def build_semantic_layer(
             if item["metrics"]["column_interleaving_risk"]
         ],
         "unresolved_semantic_mappings": sum(
-            len(item["unresolved_evidence_block_ids"])
-            + len(item["unresolved_docling_element_ids"])
-            for item in report_pages
+            mapping.get("status") != "matched" for mapping in flattened_mapping_records
         ),
+        "mapping_records": flattened_mapping_records,
     }
     return semantic_records, reconciled, report

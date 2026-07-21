@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.metadata
 import importlib.util
+import json
+import shutil
+import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +15,14 @@ import pymupdf
 
 from legiverted.exceptions import DependencyUnavailableError, ProcessingError
 from legiverted.models import ToolStatus
-from legiverted.utils import relative_posix, write_json, write_jsonl
+from legiverted.utils import (
+    atomic_write_bytes,
+    atomic_write_json,
+    relative_posix,
+    sha256_file,
+    write_json,
+    write_jsonl,
+)
 
 
 def docling_available() -> bool:
@@ -89,7 +100,7 @@ def _coverage_record(
     )
     page_coverage_complete = not missing_pages and not unexpected_pages
     record: dict[str, Any] = {
-        "schema_version": "2.0",
+        "schema_version": "3.0",
         "physical_page_count": physical_page_count,
         "requested_pages": sorted(requested_pages),
         "requested_range": [1, physical_page_count],
@@ -104,10 +115,29 @@ def _coverage_record(
         "conversion_status": conversion_status,
         "version": docling_version,
         "configuration": configuration,
+        "batch_results": [],
+        "reliable_pages": [],
+        "unreliable_pages": sorted(represented_pages),
+        "cache_key": None,
+        "cache_hit": False,
+        "error": error,
     }
-    if error is not None:
-        record["error"] = error
     return record
+
+
+def _docling_cache_key(
+    input_pdf: Path,
+    version: str,
+    configuration: dict[str, Any],
+) -> str:
+    payload = {
+        "cache_version": 1,
+        "source_sha256": sha256_file(input_pdf),
+        "docling_version": version,
+        "configuration": configuration,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _load_docling_components() -> tuple[Any, Any, Any, Any]:
@@ -195,7 +225,9 @@ def _restore_physical_page_numbers(
         doc_dict["pages"] = restored_pages
 
 
-def _bbox_from_prov(prov: dict[str, Any], page_height: float) -> tuple[float, float, float, float] | None:
+def _bbox_from_prov(
+    prov: dict[str, Any], page_height: float
+) -> tuple[float, float, float, float] | None:
     bbox = prov.get("bbox")
     if not isinstance(bbox, dict):
         return None
@@ -227,7 +259,11 @@ def _bbox_from_prov(prov: dict[str, Any], page_height: float) -> tuple[float, fl
 
 
 def _materialize_visual_items(
-    doc_dict: dict[str, Any], source_pdf: Path, output_root: Path, figures_dir: Path, tables_dir: Path
+    doc_dict: dict[str, Any],
+    source_pdf: Path,
+    output_root: Path,
+    figures_dir: Path,
+    tables_dir: Path,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     figure_rows: list[dict[str, Any]] = []
     table_rows: list[dict[str, Any]] = []
@@ -294,6 +330,9 @@ def run_docling_detailed(
     enabled: bool,
     required: bool,
     source_page_count: int | None = None,
+    page_batch_size: int = 1,
+    cache_enabled: bool = True,
+    cache_dir: Path | None = None,
 ) -> DoclingRunResult:
     available = docling_available()
     status = ToolStatus(name="docling", enabled=enabled, available=available, required=required)
@@ -305,7 +344,9 @@ def run_docling_detailed(
             )
         return DoclingRunResult(status=status, figures=[], tables=[], coverage=None)
 
-    page_count = source_page_count if source_page_count is not None else _source_page_count(input_pdf)
+    page_count = (
+        source_page_count if source_page_count is not None else _source_page_count(input_pdf)
+    )
     if page_count < 1:
         raise ProcessingError("Docling cannot process a PDF with no physical pages.")
 
@@ -341,7 +382,7 @@ def run_docling_detailed(
     extractor_dir.mkdir(parents=True, exist_ok=True)
     docling_version = importlib.metadata.version("docling")
     status.version = docling_version
-    conversion_batch_size = 1
+    conversion_batch_size = page_batch_size
     requested_batches = _page_ranges(page_count, conversion_batch_size)
     configuration: dict[str, Any] = {
         "pipeline_options": {
@@ -351,7 +392,6 @@ def run_docling_detailed(
             "allow_external_plugins": False,
             "generate_page_images": False,
             "generate_picture_images": False,
-            "generate_table_images": False,
             "ocr_batch_size": 1,
             "layout_batch_size": 1,
             "table_batch_size": 1,
@@ -366,6 +406,51 @@ def run_docling_detailed(
             "raises_on_error": True,
         },
     }
+    cache_key = _docling_cache_key(input_pdf, docling_version, configuration)
+    active_cache = cache_dir or output_root.parent / ".legiverted-cache" / "docling"
+    cache_root = active_cache / cache_key
+    cached_document = cache_root / "document.json"
+    cached_markdown = cache_root / "document.md"
+    cached_coverage = cache_root / "coverage.json"
+    if cache_enabled and all(
+        path.is_file() for path in (cached_document, cached_markdown, cached_coverage)
+    ):
+        try:
+            cached_record = json.loads(cached_coverage.read_text(encoding="utf-8"))
+            cached_doc_dict = json.loads(cached_document.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            cached_record = None
+            cached_doc_dict = None
+        if (
+            isinstance(cached_record, dict)
+            and isinstance(cached_doc_dict, dict)
+            and cached_record.get("complete") is True
+            and int(cached_record.get("physical_page_count", 0)) == page_count
+        ):
+            coverage = dict(cached_record)
+            coverage["cache_key"] = cache_key
+            coverage["cache_hit"] = True
+            coverage.setdefault("error", None)
+            write_json(extractor_dir / "document.json", cached_doc_dict)
+            shutil.copy2(cached_markdown, extractor_dir / "document.md")
+            write_json(extractor_dir / "coverage.json", coverage)
+            figures, tables = _materialize_visual_items(
+                cached_doc_dict, input_pdf, output_root, figures_dir, tables_dir
+            )
+            write_jsonl(extractor_dir / "figures.jsonl", figures)
+            write_jsonl(extractor_dir / "tables.jsonl", tables)
+            status.executed = True
+            status.detail = (
+                f"Loaded complete {page_count}/{page_count} Docling page provenance "
+                f"from deterministic cache and materialized {len(figures)} figures and "
+                f"{len(tables)} tables."
+            )
+            return DoclingRunResult(
+                status=status,
+                figures=figures,
+                tables=tables,
+                coverage=coverage,
+            )
     converter_invoked = False
     try:
         InputFormat, PdfPipelineOptions, DocumentConverter, PdfFormatOption = (
@@ -382,7 +467,6 @@ def run_docling_detailed(
         pipeline_options.allow_external_plugins = False
         pipeline_options.generate_page_images = False
         pipeline_options.generate_picture_images = False
-        pipeline_options.generate_table_images = False
         # Docling's defaults can keep a large number of parsed pages and model
         # inputs in flight. A small, bounded queue avoids native ``bad_alloc``
         # failures on long PDFs while retaining the complete structural pass.
@@ -401,12 +485,25 @@ def run_docling_detailed(
         batch_results: list[dict[str, Any]] = []
         for page_range in requested_batches:
             try:
-                result = converter.convert(
-                    input_pdf,
-                    raises_on_error=True,
-                    max_num_pages=page_count,
-                    page_range=page_range,
-                )
+                # Docling 2.113 still reads its own deprecated
+                # ``generate_table_images`` compatibility property while
+                # constructing the standard pipeline, even though Legiverted
+                # neither configures nor calls that API.  Suppress only this
+                # upstream warning so warnings-as-errors remains effective for
+                # Legiverted and every unrelated deprecation.
+                with warnings.catch_warnings():
+                    warnings.filterwarnings(
+                        "ignore",
+                        message=r"This field is deprecated\. Use `generate_page_images=True`.*",
+                        category=DeprecationWarning,
+                        module=r"docling\.pipeline\.standard_pdf_pipeline",
+                    )
+                    result = converter.convert(
+                        input_pdf,
+                        raises_on_error=True,
+                        max_num_pages=page_count,
+                        page_range=page_range,
+                    )
             except Exception as exc:
                 batch_results.append(
                     {
@@ -452,9 +549,28 @@ def run_docling_detailed(
             configuration=configuration,
         )
         coverage["batch_results"] = batch_results
+        reliable_pages = sorted(
+            {
+                page_number
+                for batch in batch_results
+                if str(batch.get("status")) == "success"
+                for page_number in range(
+                    int(batch["page_range"][0]), int(batch["page_range"][1]) + 1
+                )
+                if page_number in pages_seen
+            }
+        )
+        coverage["reliable_pages"] = reliable_pages
+        coverage["unreliable_pages"] = sorted(set(range(1, page_count + 1)) - set(reliable_pages))
+        coverage["cache_key"] = cache_key
+        coverage["cache_hit"] = False
         write_json(extractor_dir / "document.json", doc_dict)
         (extractor_dir / "document.md").write_text(markdown, encoding="utf-8", newline="\n")
         write_json(extractor_dir / "coverage.json", coverage)
+        if cache_enabled and coverage["complete"]:
+            atomic_write_json(cached_document, doc_dict)
+            atomic_write_bytes(cached_markdown, markdown.encode("utf-8"))
+            atomic_write_json(cached_coverage, coverage)
         figures, tables = _materialize_visual_items(
             doc_dict, input_pdf, output_root, figures_dir, tables_dir
         )
@@ -473,8 +589,7 @@ def run_docling_detailed(
                 raise ProcessingError(status.detail)
         elif not conversion_successful:
             status.detail = (
-                "Docling conversion did not report success: "
-                f"conversion_status={conversion_status}."
+                f"Docling conversion did not report success: conversion_status={conversion_status}."
             )
             if required:
                 raise ProcessingError(status.detail)

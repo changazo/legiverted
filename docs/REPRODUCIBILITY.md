@@ -1,62 +1,97 @@
 # Reproducibility
 
-Legiverted's complete default pipeline is local, deterministic, and scriptable. It does not use an LLM, generative AI API, hosted inference service, API key, or cloud document-processing dependency.
+Legiverted's default pipeline is local, deterministic, non-interactive, and scriptable. It does not use an LLM, generative AI API, hosted inference service, API key, cloud OCR, or cloud document-processing dependency.
 
-A reproducible run requires more than repository source. Record and preserve:
+## What to preserve
+
+A reproducible run requires more than repository source. Preserve:
 
 - exact input PDF bytes and SHA-256;
 - Legiverted package version and Git revision;
 - output `schema_version`;
-- a deployment-specific `uv.lock` from the chosen revision;
+- deployment lockfile from the selected revision;
 - selected profile and override YAML;
-- PyMuPDF, pypdf, Docling, OCR and GROBID versions;
-- Docling's requested page range, page provenance, configuration, and local model artifacts;
+- complete resolved configuration from the manifest;
+- Python, platform, PyMuPDF, pypdf, Docling, OCR, and GROBID versions;
+- Docling's requested range, batches, item provenance, reliable/unreliable pages, configuration, cache key, and local model artifacts;
 - GROBID image tag or digest;
-- OCR language packs and local executable versions;
-- operating system and CPU architecture.
+- OCR language packs, executable versions, preprocessing, PSM, and cache key;
+- operating system, CPU architecture, and relevant rendering/font environment.
 
-`manifest.json`, `processing_report.json`, `extractors/docling/coverage.json`, and `legiverted doctor --json` collectively expose this information. Platform-specific system package descriptions are not normalized across operating systems.
+`manifest.json`, `processing_report.json`, `artifact_registry.json`, `extractors/docling/coverage.json`, `qa/qa_report.json`, and `legiverted doctor --json` jointly expose the run state. Platform-specific system packages are not normalized into one portable lockfile.
 
-## Evidence and derived-output reproducibility
+## Two reproducibility levels
 
-The invariant evidence layer is:
+The invariant evidence layer contains:
 
-- `source/original.pdf` and its hash;
-- physical page ordering and labels;
-- raw native page text;
-- native blocks, spans, geometry, and physical order;
-- source-linked page renders and visual assets.
+- `source/original.pdf` and its SHA-256;
+- physical page order and labels;
+- native page text and native blocks;
+- spans, geometry, fonts, and physical order;
+- page renders and source-linked assets.
 
-The reconciled semantic and retrieval layers are deterministic for fixed source bytes, Legiverted revision, dependency/model versions, platform, and configuration. They include Docling mappings, geometric reading order, block roles, OCR regions, canonical figures/tables, semantic corpora, and chunks.
+The reconciled semantic and retrieval layers are deterministic for fixed source bytes, code revision, dependency/model versions, platform, and configuration. They include semantic mappings, order diagnostics, block roles, OCR regions, vector visuals, canonical figures/tables, typed notes, cross-page assemblies, semantic corpora, chunks, and scoped QA.
 
-Page rendering, OCR, and Docling model output can differ across platforms, dependency versions, font backends, CPU instructions, or model artifact revisions. Reproducibility therefore means both:
+Rendering, OCR, and local model output can vary across operating systems, font backends, dependency versions, CPU instructions, or model artifact revisions. Reproducibility therefore has two levels:
 
-1. evidence reproducibility: identical source hash, physical pages, native records, and provenance;
-2. semantic reproducibility: identical locked environment, local artifacts, configuration, semantic records, quality issues, and retrieval outputs.
+1. **Evidence reproducibility:** identical source hash, physical pages, native records, and provenance.
+2. **Semantic reproducibility:** identical locked environment, local artifacts, configuration, reconciliation records, quality issues, and retrieval output.
 
-Do not substitute a normalized, OCR-derived, or semantically reordered corpus when comparing the native evidence layer.
+Never substitute normalized, OCR-derived, reordered, or assembled text when comparing native evidence.
+
+## Content-addressed caches
+
+Docling and region OCR use local content-addressed caches when enabled. Cache hits are valid only when the source content and every output-affecting setting match.
+
+The Docling key includes source identity, Docling version, requested page range/batching, and conversion configuration. Coverage records retain the key/hit and reliable/unreliable page lists; a cached return is still subject to the same full-range provenance checks.
+
+The OCR key includes the source crop/image bytes, engine/version, languages, PSM, and preprocessing configuration. OCR records persist the content key and hit status, not a machine-local cache path. Disabling word boxes changes the persisted representation; changing preprocessing or recognition settings prevents reuse of an incompatible result.
+
+Caches improve repeated-run speed but are not evidence and should not be the only archived copy of a result. Removing a cache does not invalidate existing output artifacts.
+
+## Artifact integrity
+
+`artifact_registry.json` lists generated artifacts by relative path with media type, applicable schema, record count, and SHA-256. Use it to discover portable outputs and verify bytes after transfer or archival. The registry does not hash itself, avoiding a recursive self-reference.
+
+The source hash remains the stable document identity anchor. Semantic IDs can legitimately change when reconciliation logic changes; compare them through physical page, native block ID, and bounding box rather than position alone.
 
 ## Strong reproducibility procedure
 
 1. Pin a Git commit and Legiverted version.
 2. Generate and archive `uv.lock`, then install with `uv sync --frozen`.
-3. Cache and identify Docling model artifacts before offline execution.
-4. Pin the local GROBID image by digest and keep metadata consolidation disabled unless explicitly needed.
-5. Record Tesseract/OCRmyPDF language packs and versions.
-6. Run in a controlled container or reproducible host image.
-7. Archive the selected profile, override YAML, original PDF, hash, manifest, processing report, Docling coverage, QA report, schemas, and full output directory.
-8. Compare quality states and issue codes, not only file counts.
+3. Preload and identify Docling model artifacts before offline execution.
+4. Pin the local GROBID image by digest and keep metadata consolidation disabled unless intentionally enabled.
+5. Record Tesseract/OCRmyPDF versions and installed language packs.
+6. Run in a controlled container or reproducible host image when byte-level derived-output comparison matters.
+7. Archive the original PDF/hash, selected profile, override YAML, manifest, processing report, Docling coverage, QA report, artifact registry, schemas, and full output directory.
+8. Validate registry hashes and all schema-bound artifacts.
+9. Compare mappings, diagnostics, scoped quality, and issue codes—not only file counts.
+10. Inspect representative pages with the read-only CLI:
+
+```bash
+legiverted inspect-page /path/to/document-output 1 --json
+legiverted qa /path/to/document-output --json
+```
+
+## Recommended release validation
+
+For a release candidate, run the repository's full unit/integration suite, Ruff, strict mypy, Python compilation, JSON Schema and YAML validation, package build, wheel installation in a clean environment, and CLI smoke tests from outside the repository with both relative and absolute PDF paths.
+
+Manual regression currently uses a local suite of seven non-redistributable PDFs covering scholarly layouts, mixed native/raster pages, columns, composite footers, figures, vector visuals, tables, and notes. The PDFs and full generated outputs must remain untracked. Commit only compact observations plus synthetic, generated, or explicitly redistributable fixtures.
 
 ## Network boundary
 
-Document processing itself requires no hosted service. Potential network activity is limited to dependency/image installation, the initial acquisition of local Docling model artifacts, or a user-configured nonlocal GROBID URL. The bundled GROBID setup is local and disables bibliographic consolidation by default. For strict offline operation, preinstall dependencies and artifacts, use the local container, and block outbound network access.
+Document content requires no hosted service. Potential network activity is limited to dependency/container installation, initial acquisition of local Docling model artifacts, or a user-configured nonlocal GROBID URL. The bundled GROBID setup is local and disables bibliographic consolidation by default.
+
+For strict offline operation:
+
+1. preinstall dependencies, OCR language packs, container images, and Docling model artifacts;
+2. use the bundled local GROBID service or disable GROBID explicitly;
+3. run `legiverted doctor --json` before isolation;
+4. block outbound network access during processing.
 
 ## Path privacy
 
-By default, persisted artifacts record the source basename and hash, stable document ID, relative output paths, and sanitized invocation arguments. They do not record absolute source/home paths. This default makes outputs more portable and avoids leaking workstation details.
+Persistent artifacts record source basename/hash, stable document ID, relative output paths, content cache keys, and sanitized invocation arguments by default. They do not record absolute source/home or cache paths.
 
-The immediate CLI JSON response may contain absolute runtime paths because an orchestrator needs to locate files. Set `record_absolute_paths: true` only for a deliberate machine-local audit. With the default `false`, `ABSOLUTE_PATH_DISCLOSURE` warns if persisted text contains an absolute user/source path.
-
-## Regression fixtures
-
-Copyrighted PDFs and their full outputs may be used locally for manual regression but must not be committed. Automated tests should generate fixtures or use explicitly redistributable documents. Store expected behavior as assertions and compact metadata, not copyrighted full-text snapshots.
+The immediate CLI result may include absolute runtime output paths because an orchestrator needs to locate files. Set `record_absolute_paths: true` only for a deliberate machine-local audit. With the default `false`, `ABSOLUTE_PATH_DISCLOSURE` reports a persisted source/home-path leak.

@@ -83,12 +83,7 @@ def test_table_json_markdown_csv_html_round_trip(tmp_path) -> None:
     assert exported_json["crop"]["path"] == "tables/table-p0002-001.png"
 
     markdown = table_to_markdown(table)
-    assert markdown == (
-        "| System | Score |\n"
-        "| --- | --- |\n"
-        "| Alpha | 0.75 |\n"
-        "| Beta | 0.81 |\n"
-    )
+    assert markdown == ("| System | Score |\n| --- | --- |\n| Alpha | 0.75 |\n| Beta | 0.81 |\n")
     assert paths.markdown_path.read_text(encoding="utf-8") == markdown
 
     csv_text = table_to_csv(table)

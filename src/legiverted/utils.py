@@ -106,5 +106,23 @@ def atomic_write_text(path: Path, text: str) -> None:
     os.replace(temp, path)
 
 
+def atomic_write_bytes(path: Path, value: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    temp.write_bytes(value)
+    os.replace(temp, path)
+
+
+def atomic_write_json(path: Path, value: Any) -> None:
+    atomic_write_bytes(
+        path,
+        orjson.dumps(value, option=orjson.OPT_SORT_KEYS | orjson.OPT_INDENT_2) + b"\n",
+    )
+
+
 def json_stdout(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    # stdout is an interchange channel, not a persisted Unicode corpus.  ASCII
+    # escaping keeps the single JSON object writable through Windows consoles
+    # whose active code page cannot represent every scholarly symbol, while a
+    # JSON parser reconstructs the original Unicode value exactly.
+    return json.dumps(value, ensure_ascii=True, sort_keys=True)

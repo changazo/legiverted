@@ -20,7 +20,7 @@ else {
     $ResolvedOutput = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $OutputRoot))
 }
 
-& uv --project $RepoRoot run legiverted process `
+& uv --project $RepoRoot run --locked legiverted process `
     $ResolvedInput `
     --output-root $ResolvedOutput `
     --profile $Profile `

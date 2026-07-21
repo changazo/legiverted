@@ -19,6 +19,7 @@ def main() -> int:
         "--project",
         str(args.repo.resolve()),
         "run",
+        "--locked",
         "legiverted",
         "process",
         str(args.input_pdf.resolve()),

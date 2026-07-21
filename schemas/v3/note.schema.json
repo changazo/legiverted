@@ -1,0 +1,166 @@
+{
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/note.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "anchor_semantic_block_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Anchor Semantic Block Id"
+    },
+    "bbox": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "confidence": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "evidence_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence Block Ids",
+      "type": "array"
+    },
+    "grobid_element_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Grobid Element Ids",
+      "type": "array"
+    },
+    "marker": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Marker"
+    },
+    "note_class": {
+      "enum": [
+        "affiliation",
+        "author_note",
+        "correspondence",
+        "equal_contribution",
+        "scholarly_footnote",
+        "endnote",
+        "unknown"
+      ],
+      "title": "Note Class",
+      "type": "string"
+    },
+    "note_id": {
+      "title": "Note Id",
+      "type": "string"
+    },
+    "page_number": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "minimum": 1,
+      "title": "Page Number"
+    },
+    "source": {
+      "default": "reconciled",
+      "enum": [
+        "grobid",
+        "native",
+        "reconciled"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "unresolved_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Unresolved Reason"
+    }
+  },
+  "required": [
+    "note_id",
+    "note_class",
+    "text",
+    "marker",
+    "page_number",
+    "bbox",
+    "anchor_semantic_block_id",
+    "evidence_block_ids",
+    "grobid_element_ids",
+    "source",
+    "confidence",
+    "unresolved_reason"
+  ],
+  "title": "NoteRecord",
+  "type": "object"
+}

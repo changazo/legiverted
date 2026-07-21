@@ -56,6 +56,7 @@ def _build_chunk(
     ocr_region_ids: list[str],
     semantic_order_sources: list[SemanticOrderSource],
     semantic_confidences: list[float],
+    paragraph_ids: list[str],
     source_ranges: list[dict[str, int | str]],
 ) -> ChunkRecord:
     text = "\n\n".join(texts).strip()
@@ -71,9 +72,8 @@ def _build_chunk(
         omitted_block_ids=list(omitted_block_ids),
         ocr_region_ids=list(ocr_region_ids),
         semantic_order_sources=list(dict.fromkeys(semantic_order_sources)),
-        semantic_order_confidence=(
-            min(semantic_confidences) if semantic_confidences else None
-        ),
+        semantic_order_confidence=(min(semantic_confidences) if semantic_confidences else None),
+        paragraph_ids=list(dict.fromkeys(paragraph_ids)),
         text=text,
         character_count=len(text),
         source_char_ranges=list(source_ranges),
@@ -98,6 +98,7 @@ def build_page_safe_chunks(
         current_ocr_regions: list[str] = []
         current_sources: list[SemanticOrderSource] = []
         current_confidences: list[float] = []
+        current_paragraph_ids: list[str] = []
         current_ranges: list[dict[str, int | str]] = []
         chunk_index = 0
 
@@ -149,6 +150,7 @@ def build_page_safe_chunks(
                             ocr_region_ids=current_ocr_regions,
                             semantic_order_sources=current_sources,
                             semantic_confidences=current_confidences,
+                            paragraph_ids=current_paragraph_ids,
                             source_ranges=current_ranges,
                         )
                     )
@@ -159,6 +161,7 @@ def build_page_safe_chunks(
                     current_ocr_regions = []
                     current_sources = []
                     current_confidences = []
+                    current_paragraph_ids = []
                     current_ranges = []
 
                 current_texts.append(piece)
@@ -191,6 +194,8 @@ def build_page_safe_chunks(
                     )
                     current_sources.append(source_block.semantic_order_source)
                     current_confidences.append(source_block.semantic_order_confidence)
+                    if source_block.paragraph_id:
+                        current_paragraph_ids.append(source_block.paragraph_id)
                 else:
                     current_bboxes[source_block.block_id] = source_block.bbox.as_list()
                     if source_block.semantic_order_source:
@@ -219,6 +224,7 @@ def build_page_safe_chunks(
                             ocr_region_ids=current_ocr_regions,
                             semantic_order_sources=current_sources,
                             semantic_confidences=current_confidences,
+                            paragraph_ids=current_paragraph_ids,
                             source_ranges=current_ranges,
                         )
                     )
@@ -229,6 +235,7 @@ def build_page_safe_chunks(
                     current_ocr_regions = []
                     current_sources = []
                     current_confidences = []
+                    current_paragraph_ids = []
                     current_ranges = []
 
         if current_texts:
@@ -246,6 +253,7 @@ def build_page_safe_chunks(
                     ocr_region_ids=current_ocr_regions,
                     semantic_order_sources=current_sources,
                     semantic_confidences=current_confidences,
+                    paragraph_ids=current_paragraph_ids,
                     source_ranges=current_ranges,
                 )
             )

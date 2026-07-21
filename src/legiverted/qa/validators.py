@@ -10,16 +10,17 @@ from legiverted.models import (
     ChunkRecord,
     DoclingCoverage,
     OCRRegionRecord,
+    OrderDiagnosticRecord,
     PageRecord,
     QAConfig,
     QAIssue,
     QualitySummary,
+    ScopedQualityAssessment,
     SemanticBlockRecord,
+    SemanticMappingRecord,
 )
 
-_ABSOLUTE_PATH = re.compile(
-    r"(?<![A-Za-z])(?:[A-Za-z]:(?:/{1,2}|\\{2})|/(?:Users|home)/)[^\"'\s]+"
-)
+_ABSOLUTE_PATH = re.compile(r"(?<![A-Za-z])(?:[A-Za-z]:(?:/{1,2}|\\{2})|/(?:Users|home)/)[^\"'\s]+")
 
 
 def validate_outputs(
@@ -34,6 +35,8 @@ def validate_outputs(
     ocr_regions: list[OCRRegionRecord] | None = None,
     canonical_figures: list[CanonicalFigureRecord] | None = None,
     canonical_tables: list[CanonicalTableRecord] | None = None,
+    semantic_mappings: list[SemanticMappingRecord] | None = None,
+    order_diagnostics: list[OrderDiagnosticRecord] | None = None,
     persisted_artifacts: list[Path] | None = None,
     record_absolute_paths: bool = False,
 ) -> list[QAIssue]:
@@ -143,7 +146,9 @@ def validate_outputs(
             )
 
     raw_text_counter = Counter(page.raw_text.strip() for page in pages if page.raw_text.strip())
-    duplicates = [text for text, count in raw_text_counter.items() if count >= 3 and len(text) > 100]
+    duplicates = [
+        text for text, count in raw_text_counter.items() if count >= 3 and len(text) > 100
+    ]
     if duplicates:
         issues.append(
             QAIssue(
@@ -159,6 +164,8 @@ def validate_outputs(
     ocr_regions = ocr_regions or []
     canonical_figures = canonical_figures or []
     canonical_tables = canonical_tables or []
+    semantic_mappings = semantic_mappings or []
+    order_diagnostics = order_diagnostics or []
 
     if docling_coverage is not None and not docling_coverage.complete:
         issues.append(
@@ -177,29 +184,44 @@ def validate_outputs(
             )
         )
 
-    semantic_by_page: dict[int, list[SemanticBlockRecord]] = {}
-    for semantic_item in semantic_blocks:
-        semantic_by_page.setdefault(semantic_item.page_number, []).append(semantic_item)
+    diagnostics_by_page: dict[int, list[OrderDiagnosticRecord]] = {}
+    for diagnostic in order_diagnostics:
+        diagnostics_by_page.setdefault(diagnostic.page_number, []).append(diagnostic)
+    unresolved_by_page: dict[int, list[SemanticMappingRecord]] = {}
+    for mapping in semantic_mappings:
+        if mapping.status != "matched":
+            unresolved_by_page.setdefault(mapping.page_number, []).append(mapping)
     for page in pages:
-        page_semantic = semantic_by_page.get(page.page_number, [])
-        unresolved = [
-            semantic_item
-            for semantic_item in page_semantic
-            if not semantic_item.evidence_block_ids and not semantic_item.ocr_region_ids
-        ]
+        unresolved = unresolved_by_page.get(page.page_number, [])
+        diagnostics = diagnostics_by_page.get(page.page_number, [])
         confidence = page.semantic_order_confidence
-        if unresolved or confidence is None or confidence < 0.65:
+        if (
+            unresolved
+            or diagnostics
+            or confidence is None
+            or confidence < config.minimum_page_order_confidence
+        ):
             issues.append(
                 QAIssue(
                     severity="warning",
                     code="READING_ORDER_COLUMN_INTERLEAVING_RISK",
                     message="Semantic reading order is unresolved or below the reliable confidence threshold.",
                     page_number=page.page_number,
-                    related_ids=[block.semantic_block_id for block in unresolved],
+                    related_ids=[
+                        *[mapping.mapping_id for mapping in unresolved],
+                        *[diagnostic.diagnostic_id for diagnostic in diagnostics],
+                    ],
                     evidence={
                         "semantic_order_source": page.semantic_order_source,
+                        "semantic_order_sources": page.semantic_order_sources,
                         "semantic_order_confidence": confidence,
                         "unresolved_semantic_mappings": len(unresolved),
+                        "mapping_reasons": sorted(
+                            {mapping.reason for mapping in unresolved if mapping.reason}
+                        ),
+                        "diagnostics": [
+                            diagnostic.model_dump(mode="json") for diagnostic in diagnostics
+                        ],
                     },
                     suggested_remediation="Inspect the semantic-order overlay and reconcile unmatched evidence blocks.",
                 )
@@ -272,10 +294,7 @@ def validate_outputs(
         )
 
     furniture_ids = {
-        block.block_id
-        for page in pages
-        for block in page.blocks
-        if block.excluded_from_semantic
+        block.block_id for page in pages for block in page.blocks if block.excluded_from_semantic
     }
     for chunk in chunks:
         contamination = sorted(furniture_ids.intersection(chunk.block_ids))
@@ -291,6 +310,132 @@ def validate_outputs(
                     suggested_remediation="Exclude header/footer/page-number/stamp roles and rebuild semantic chunks.",
                 )
             )
+
+    if config.require_complete_provenance:
+        evidence_by_id = {block.block_id: block for page in pages for block in page.blocks}
+        semantic_by_id = {block.semantic_block_id: block for block in semantic_blocks}
+        ocr_ids = {region.region_id for region in ocr_regions}
+        for semantic_item in semantic_blocks:
+            missing_evidence = sorted(
+                block_id
+                for block_id in semantic_item.evidence_block_ids
+                if block_id not in evidence_by_id
+            )
+            foreign_evidence = sorted(
+                block_id
+                for block_id in semantic_item.evidence_block_ids
+                if block_id in evidence_by_id
+                and evidence_by_id[block_id].page_number != semantic_item.page_number
+            )
+            missing_ocr = sorted(
+                region_id for region_id in semantic_item.ocr_region_ids if region_id not in ocr_ids
+            )
+            evidence_bbox_values = {
+                tuple(round(value, 4) for value in evidence_by_id[block_id].bbox.as_list())
+                for block_id in semantic_item.evidence_block_ids
+                if block_id in evidence_by_id
+            }
+            semantic_bbox_values = {
+                tuple(round(value, 4) for value in bbox.as_list())
+                for bbox in semantic_item.evidence_bboxes
+            }
+            bbox_mismatch = bool(
+                semantic_item.evidence_block_ids
+                and not semantic_bbox_values.issubset(evidence_bbox_values)
+            )
+            if missing_evidence or foreign_evidence or missing_ocr or bbox_mismatch:
+                issues.append(
+                    QAIssue(
+                        severity="error",
+                        code="SEMANTIC_PROVENANCE_INVALID",
+                        message=(
+                            f"Semantic block {semantic_item.semantic_block_id} has invalid "
+                            "evidence-layer provenance."
+                        ),
+                        page_number=semantic_item.page_number,
+                        related_ids=[
+                            semantic_item.semantic_block_id,
+                            *missing_evidence,
+                            *foreign_evidence,
+                            *missing_ocr,
+                        ],
+                        evidence={
+                            "missing_evidence_block_ids": missing_evidence,
+                            "foreign_evidence_block_ids": foreign_evidence,
+                            "missing_ocr_region_ids": missing_ocr,
+                            "bbox_mismatch": bbox_mismatch,
+                        },
+                        suggested_remediation=(
+                            "Rebuild the reconciled layer and preserve exact page-local evidence IDs "
+                            "and bounding boxes."
+                        ),
+                    )
+                )
+
+        for chunk in chunks:
+            missing_semantic = sorted(
+                semantic_id
+                for semantic_id in chunk.semantic_block_ids
+                if semantic_id not in semantic_by_id
+            )
+            missing_evidence = sorted(
+                block_id for block_id in chunk.block_ids if block_id not in evidence_by_id
+            )
+            foreign_semantic = sorted(
+                semantic_id
+                for semantic_id in chunk.semantic_block_ids
+                if semantic_id in semantic_by_id
+                and semantic_by_id[semantic_id].page_number != chunk.page_number
+            )
+            bbox_mismatch_ids = sorted(
+                block_id
+                for block_id, raw_bbox in chunk.block_bboxes.items()
+                if block_id not in evidence_by_id
+                or [round(value, 4) for value in raw_bbox]
+                != [round(value, 4) for value in evidence_by_id[block_id].bbox.as_list()]
+            )
+            invalid_ranges = [
+                value
+                for value in chunk.source_char_ranges
+                if not isinstance(value.get("char_start"), int)
+                or not isinstance(value.get("char_end"), int)
+                or int(value["char_start"]) < 0
+                or int(value["char_end"]) < int(value["char_start"])
+            ]
+            if (
+                missing_semantic
+                or missing_evidence
+                or foreign_semantic
+                or bbox_mismatch_ids
+                or invalid_ranges
+            ):
+                issues.append(
+                    QAIssue(
+                        severity="error",
+                        code="CHUNK_PROVENANCE_INVALID",
+                        message=f"Chunk {chunk.chunk_id} has invalid source provenance.",
+                        page_number=chunk.page_number,
+                        chunk_id=chunk.chunk_id,
+                        related_ids=[
+                            chunk.chunk_id,
+                            *missing_semantic,
+                            *missing_evidence,
+                            *foreign_semantic,
+                            *bbox_mismatch_ids,
+                        ],
+                        evidence={
+                            "missing_semantic_block_ids": missing_semantic,
+                            "missing_evidence_block_ids": missing_evidence,
+                            "foreign_semantic_block_ids": foreign_semantic,
+                            "bbox_mismatch_block_ids": bbox_mismatch_ids,
+                            "invalid_source_ranges": len(invalid_ranges),
+                        },
+                        suggested_remediation=(
+                            "Rebuild page-safe chunks from validated semantic blocks and exact "
+                            "evidence-layer bounding boxes."
+                        ),
+                    )
+                )
 
     if not record_absolute_paths:
         for artifact in persisted_artifacts or []:
@@ -315,37 +460,154 @@ def validate_outputs(
     return issues
 
 
+_CODE_DIMENSIONS: dict[str, str] = {
+    "PAGE_COUNT_MISMATCH": "structural",
+    "NONCONTIGUOUS_PAGE_NUMBERS": "structural",
+    "CHUNK_UNKNOWN_PAGE": "structural",
+    "CHUNK_CROSSES_PAGE": "structural",
+    "MISSING_PRIMARY_CORPUS": "structural",
+    "PAGE_MARKER_COUNT_MISMATCH": "structural",
+    "BLOCK_OUTSIDE_PAGE": "structural",
+    "SEMANTIC_PROVENANCE_INVALID": "structural",
+    "CHUNK_PROVENANCE_INVALID": "structural",
+    "DOCLING_PAGE_COVERAGE_MISMATCH": "completeness",
+    "EMPTY_PAGE_TEXT": "completeness",
+    "MANY_REPLACEMENT_CHARACTERS": "completeness",
+    "REPEATED_PAGE_TEXT": "completeness",
+    "RASTER_TEXT_RISK": "completeness",
+    "TABLE_STRUCTURE_MISSING": "completeness",
+    "READING_ORDER_COLUMN_INTERLEAVING_RISK": "semantic",
+    "SEMANTIC_CHUNK_FURNITURE_CONTAMINATION": "semantic",
+    "FIGURE_DUPLICATE_RISK": "semantic",
+    "FIGURE_CAPTION_ASSOCIATION_RISK": "semantic",
+    "ABSOLUTE_PATH_DISCLOSURE": "privacy",
+}
+
+_PAGE_WIDE_CHUNK_CODES = {
+    "EMPTY_PAGE_TEXT",
+    "MANY_REPLACEMENT_CHARACTERS",
+    "RASTER_TEXT_RISK",
+    "READING_ORDER_COLUMN_INTERLEAVING_RISK",
+    "BLOCK_OUTSIDE_PAGE",
+    "SEMANTIC_PROVENANCE_INVALID",
+}
+
+
+def _prepare_issues(issues: list[QAIssue]) -> list[QAIssue]:
+    for issue in issues:
+        dimension = _CODE_DIMENSIONS.get(issue.code)
+        if dimension is not None:
+            issue.dimension = dimension  # type: ignore[assignment]
+        if issue.scope is None:
+            issue.scope = "chunk" if issue.chunk_id else "page" if issue.page_number else "document"
+    return issues
+
+
+def _quality_values(issues: list[QAIssue]) -> tuple[bool, bool, bool, bool]:
+    dimensions = {issue.dimension for issue in issues}
+    structurally_valid = "structural" not in dimensions
+    extraction_complete = structurally_valid and "completeness" not in dimensions
+    semantic_order_reliable = structurally_valid and "semantic" not in dimensions
+    citation_ready = (
+        structurally_valid
+        and extraction_complete
+        and semantic_order_reliable
+        and "citation" not in dimensions
+        and "privacy" not in dimensions
+    )
+    return (
+        structurally_valid,
+        extraction_complete,
+        semantic_order_reliable,
+        citation_ready,
+    )
+
+
 def derive_quality_summary(issues: list[QAIssue]) -> QualitySummary:
-    structural_codes = {
-        "PAGE_COUNT_MISMATCH",
-        "NONCONTIGUOUS_PAGE_NUMBERS",
-        "CHUNK_UNKNOWN_PAGE",
-        "CHUNK_CROSSES_PAGE",
-        "MISSING_PRIMARY_CORPUS",
-        "PAGE_MARKER_COUNT_MISMATCH",
-    }
-    completeness_codes = {
-        "DOCLING_PAGE_COVERAGE_MISMATCH",
-        "EMPTY_PAGE_TEXT",
-        "RASTER_TEXT_RISK",
-        "TABLE_STRUCTURE_MISSING",
-    }
-    semantic_codes = {
-        "READING_ORDER_COLUMN_INTERLEAVING_RISK",
-        "SEMANTIC_CHUNK_FURNITURE_CONTAMINATION",
-        "FIGURE_DUPLICATE_RISK",
-        "FIGURE_CAPTION_ASSOCIATION_RISK",
-    }
-    codes = {issue.code for issue in issues}
-    structurally_valid = not any(
-        issue.severity == "error" or issue.code in structural_codes for issue in issues
-    )
-    extraction_complete = structurally_valid and not bool(codes & completeness_codes)
-    semantic_order_reliable = structurally_valid and not bool(codes & semantic_codes)
-    citation_ready = structurally_valid and extraction_complete and semantic_order_reliable
+    prepared = _prepare_issues(issues)
+    structural, complete, semantic, ready = _quality_values(prepared)
+    codes = sorted({issue.code for issue in prepared})
     return QualitySummary(
-        structurally_valid=structurally_valid,
-        extraction_complete=extraction_complete,
-        semantic_order_reliable=semantic_order_reliable,
-        citation_ready=citation_ready,
+        structurally_valid=structural,
+        extraction_complete=complete,
+        semantic_order_reliable=semantic,
+        citation_ready=ready,
+        issue_ids=[issue.issue_id for issue in prepared],
+        issue_codes=codes,
+        reasons=[f"{issue.dimension}:{issue.code}" for issue in prepared],
     )
+
+
+def derive_scoped_quality_assessments(
+    issues: list[QAIssue],
+    pages: list[PageRecord],
+    chunks: list[ChunkRecord],
+) -> tuple[QualitySummary, list[ScopedQualityAssessment]]:
+    """Derive document, page, and chunk quality from one impact registry."""
+
+    prepared = _prepare_issues(issues)
+    document_quality = derive_quality_summary(prepared)
+    assessments: list[ScopedQualityAssessment] = [
+        ScopedQualityAssessment(
+            assessment_id="QUALITY-DOCUMENT",
+            scope="document",
+            **document_quality.model_dump(mode="python"),
+        )
+    ]
+    document_structural = [
+        issue for issue in prepared if issue.scope == "document" and issue.dimension == "structural"
+    ]
+    for page in pages:
+        scoped = [
+            issue
+            for issue in prepared
+            if issue.page_number == page.page_number or issue in document_structural
+        ]
+        structural, complete, semantic, ready = _quality_values(scoped)
+        assessment = ScopedQualityAssessment(
+            assessment_id=f"QUALITY-P{page.page_number:04d}",
+            scope="page",
+            page_number=page.page_number,
+            structurally_valid=structural,
+            extraction_complete=complete,
+            semantic_order_reliable=semantic,
+            citation_ready=ready,
+            issue_ids=[issue.issue_id for issue in scoped],
+            issue_codes=sorted({issue.code for issue in scoped}),
+            reasons=[f"{issue.dimension}:{issue.code}" for issue in scoped],
+        )
+        page.quality = assessment
+        assessments.append(assessment)
+
+    for chunk in chunks:
+        chunk_ids = {
+            chunk.chunk_id,
+            *chunk.block_ids,
+            *chunk.semantic_block_ids,
+            *chunk.ocr_region_ids,
+        }
+        scoped = [
+            issue
+            for issue in prepared
+            if issue in document_structural
+            or issue.chunk_id == chunk.chunk_id
+            or bool(chunk_ids.intersection(issue.related_ids))
+            or (issue.page_number == chunk.page_number and issue.code in _PAGE_WIDE_CHUNK_CODES)
+        ]
+        structural, complete, semantic, ready = _quality_values(scoped)
+        assessment = ScopedQualityAssessment(
+            assessment_id=f"QUALITY-{chunk.chunk_id}",
+            scope="chunk",
+            page_number=chunk.page_number,
+            chunk_id=chunk.chunk_id,
+            structurally_valid=structural,
+            extraction_complete=complete,
+            semantic_order_reliable=semantic,
+            citation_ready=ready,
+            issue_ids=[issue.issue_id for issue in scoped],
+            issue_codes=sorted({issue.code for issue in scoped}),
+            reasons=[f"{issue.dimension}:{issue.code}" for issue in scoped],
+        )
+        chunk.quality = assessment
+        assessments.append(assessment)
+    return document_quality, assessments

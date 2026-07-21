@@ -1,0 +1,121 @@
+{
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/semantic-mapping.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bbox_score": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Bbox Score",
+      "type": "number"
+    },
+    "confidence": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "docling_element_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Docling Element Ids",
+      "type": "array"
+    },
+    "evidence_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence Block Ids",
+      "type": "array"
+    },
+    "mapping_id": {
+      "title": "Mapping Id",
+      "type": "string"
+    },
+    "page_number": {
+      "minimum": 1,
+      "title": "Page Number",
+      "type": "integer"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason"
+    },
+    "relation": {
+      "enum": [
+        "one_to_one",
+        "one_to_many",
+        "many_to_one",
+        "unresolved_native",
+        "unresolved_docling"
+      ],
+      "title": "Relation",
+      "type": "string"
+    },
+    "role_score": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Role Score",
+      "type": "number"
+    },
+    "sequence_score": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Sequence Score",
+      "type": "number"
+    },
+    "status": {
+      "enum": [
+        "matched",
+        "unresolved",
+        "rejected"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "text_score": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Text Score",
+      "type": "number"
+    },
+    "total_score": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Total Score",
+      "type": "number"
+    }
+  },
+  "required": [
+    "mapping_id",
+    "page_number",
+    "relation",
+    "status",
+    "evidence_block_ids",
+    "docling_element_ids",
+    "text_score",
+    "bbox_score",
+    "role_score",
+    "sequence_score",
+    "total_score",
+    "confidence",
+    "reason"
+  ],
+  "title": "SemanticMappingRecord",
+  "type": "object"
+}

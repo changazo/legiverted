@@ -1,0 +1,268 @@
+{
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "OCRWordRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Confidence"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "bbox"
+      ],
+      "title": "OCRWordRecord",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/ocr-region.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bbox": {
+      "$ref": "#/$defs/BoundingBox"
+    },
+    "cache_hit": {
+      "default": false,
+      "title": "Cache Hit",
+      "type": "boolean"
+    },
+    "cache_key": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cache Key"
+    },
+    "confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Confidence"
+    },
+    "engine": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Engine"
+    },
+    "engine_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Engine Version"
+    },
+    "image_area_ratio": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Image Area Ratio",
+      "type": "number"
+    },
+    "image_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Image Path"
+    },
+    "languages": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Languages",
+      "type": "array"
+    },
+    "low_confidence": {
+      "default": false,
+      "title": "Low Confidence",
+      "type": "boolean"
+    },
+    "ocr_attempted": {
+      "default": false,
+      "title": "Ocr Attempted",
+      "type": "boolean"
+    },
+    "ocr_succeeded": {
+      "default": false,
+      "title": "Ocr Succeeded",
+      "type": "boolean"
+    },
+    "overlapping_native_chars": {
+      "title": "Overlapping Native Chars",
+      "type": "integer"
+    },
+    "page_number": {
+      "minimum": 1,
+      "title": "Page Number",
+      "type": "integer"
+    },
+    "parameters": {
+      "additionalProperties": true,
+      "title": "Parameters",
+      "type": "object"
+    },
+    "preprocessing": {
+      "additionalProperties": true,
+      "title": "Preprocessing",
+      "type": "object"
+    },
+    "region_id": {
+      "title": "Region Id",
+      "type": "string"
+    },
+    "risk_score": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Risk Score",
+      "type": "number"
+    },
+    "screenshot_like": {
+      "title": "Screenshot Like",
+      "type": "boolean"
+    },
+    "source": {
+      "enum": [
+        "embedded_image",
+        "page_render"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "source_asset_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Source Asset Ids",
+      "type": "array"
+    },
+    "source_image_sha256": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source Image Sha256"
+    },
+    "text": {
+      "default": "",
+      "title": "Text",
+      "type": "string"
+    },
+    "words": {
+      "items": {
+        "$ref": "#/$defs/OCRWordRecord"
+      },
+      "title": "Words",
+      "type": "array"
+    }
+  },
+  "required": [
+    "region_id",
+    "page_number",
+    "bbox",
+    "source",
+    "source_asset_ids",
+    "image_area_ratio",
+    "overlapping_native_chars",
+    "risk_score",
+    "screenshot_like",
+    "ocr_attempted",
+    "ocr_succeeded",
+    "text",
+    "engine",
+    "engine_version",
+    "languages",
+    "confidence",
+    "parameters",
+    "words",
+    "image_path",
+    "low_confidence",
+    "cache_key",
+    "cache_hit",
+    "source_image_sha256",
+    "preprocessing"
+  ],
+  "title": "OCRRegionRecord",
+  "type": "object"
+}

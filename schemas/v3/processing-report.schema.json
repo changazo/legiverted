@@ -1,0 +1,254 @@
+{
+  "$defs": {
+    "quality": {
+      "additionalProperties": false,
+      "properties": {
+        "citation_ready": {
+          "type": "boolean"
+        },
+        "extraction_complete": {
+          "type": "boolean"
+        },
+        "issue_codes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "issue_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "semantic_order_reliable": {
+          "type": "boolean"
+        },
+        "structurally_valid": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "structurally_valid",
+        "extraction_complete",
+        "semantic_order_reliable",
+        "citation_ready",
+        "issue_ids",
+        "issue_codes",
+        "reasons"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/processing-report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "counts": {
+      "additionalProperties": false,
+      "properties": {
+        "blocks": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "canonical_figures": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "canonical_tables": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chunks": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "footnotes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "order_diagnostics": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pages": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "paragraph_assemblies": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "references": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "semantic_blocks": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "semantic_mappings": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vector_visuals": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "visual_assets": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pages",
+        "blocks",
+        "semantic_blocks",
+        "chunks",
+        "visual_assets",
+        "vector_visuals",
+        "canonical_figures",
+        "canonical_tables",
+        "semantic_mappings",
+        "order_diagnostics",
+        "paragraph_assemblies",
+        "notes",
+        "references",
+        "footnotes"
+      ],
+      "type": "object"
+    },
+    "docling_coverage": {
+      "anyOf": [
+        {
+          "$ref": "docling-coverage.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "document_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "ocr": {
+      "additionalProperties": false,
+      "properties": {
+        "document_level_decision": {
+          "type": "boolean"
+        },
+        "evidence_extraction_source": {
+          "const": "native"
+        },
+        "native_character_counts": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "ocr_regions_generated": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "raster_risk_regions": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "semantic_input_source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_level_decision",
+        "reason",
+        "native_character_counts",
+        "semantic_input_source",
+        "evidence_extraction_source",
+        "raster_risk_regions",
+        "ocr_regions_generated"
+      ],
+      "type": "object"
+    },
+    "profile": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "qa": {
+      "additionalProperties": false,
+      "properties": {
+        "error_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warning_count": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "error_count",
+        "warning_count"
+      ],
+      "type": "object"
+    },
+    "quality": {
+      "$ref": "#/$defs/quality"
+    },
+    "quality_assessment_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "3.0"
+    },
+    "semantic_order": {
+      "type": "object"
+    },
+    "tools": {
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "visual_role_counts": {
+      "additionalProperties": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema_version",
+    "document_id",
+    "profile",
+    "ocr",
+    "docling_coverage",
+    "semantic_order",
+    "counts",
+    "visual_role_counts",
+    "tools",
+    "quality",
+    "qa",
+    "quality_assessment_count"
+  ],
+  "title": "Legiverted processing report v3",
+  "type": "object"
+}

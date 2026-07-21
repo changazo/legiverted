@@ -1,0 +1,179 @@
+{
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/docling-coverage.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "batch_results": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Batch Results",
+      "type": "array"
+    },
+    "cache_hit": {
+      "default": false,
+      "title": "Cache Hit",
+      "type": "boolean"
+    },
+    "cache_key": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cache Key"
+    },
+    "complete": {
+      "default": false,
+      "title": "Complete",
+      "type": "boolean"
+    },
+    "configuration": {
+      "additionalProperties": true,
+      "title": "Configuration",
+      "type": "object"
+    },
+    "conversion_status": {
+      "default": "unknown",
+      "title": "Conversion Status",
+      "type": "string"
+    },
+    "coverage_ratio": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Coverage Ratio",
+      "type": "number"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error"
+    },
+    "missing_pages": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Missing Pages",
+      "type": "array"
+    },
+    "page_coverage_complete": {
+      "default": false,
+      "title": "Page Coverage Complete",
+      "type": "boolean"
+    },
+    "pages_seen": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Pages Seen",
+      "type": "array"
+    },
+    "physical_page_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Physical Page Count",
+      "type": "integer"
+    },
+    "provenance_item_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Provenance Item Count",
+      "type": "integer"
+    },
+    "reliable_pages": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Reliable Pages",
+      "type": "array"
+    },
+    "requested_page_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Requested Page Count",
+      "type": "integer"
+    },
+    "requested_pages": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Requested Pages",
+      "type": "array"
+    },
+    "requested_range": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Requested Range",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0"
+    },
+    "unexpected_pages": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Unexpected Pages",
+      "type": "array"
+    },
+    "unreliable_pages": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Unreliable Pages",
+      "type": "array"
+    },
+    "version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Version"
+    }
+  },
+  "required": [
+    "schema_version",
+    "physical_page_count",
+    "requested_pages",
+    "requested_range",
+    "requested_page_count",
+    "pages_seen",
+    "missing_pages",
+    "unexpected_pages",
+    "coverage_ratio",
+    "page_coverage_complete",
+    "complete",
+    "provenance_item_count",
+    "conversion_status",
+    "version",
+    "configuration",
+    "batch_results",
+    "reliable_pages",
+    "unreliable_pages",
+    "cache_key",
+    "cache_hit",
+    "error"
+  ],
+  "title": "DoclingCoverage",
+  "type": "object"
+}

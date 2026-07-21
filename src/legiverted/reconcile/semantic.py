@@ -5,12 +5,17 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from itertools import pairwise
 from statistics import median
 from typing import Any, Literal, cast
 
 from legiverted.models import BoundingBox, PageRecord, TextBlock
+from legiverted.reconcile.matching import (
+    DoclingAlignmentItem,
+    NativeAlignmentItem,
+    SemanticMappingRecord,
+    align_docling_to_native,
+)
 
 BlockRole = Literal[
     "title",
@@ -24,12 +29,15 @@ BlockRole = Literal[
     "caption",
     "table_text",
     "figure_text",
+    "raster_text",
+    "equation",
     "footnote",
     "header",
     "footer",
     "page_number",
     "sidebar",
     "stamp",
+    "advertisement",
     "unknown",
 ]
 SemanticOrderSource = Literal["docling", "geometric_fallback", "native_single_column"]
@@ -47,12 +55,15 @@ ALL_BLOCK_ROLES: frozenset[str] = frozenset(
         "caption",
         "table_text",
         "figure_text",
+        "raster_text",
+        "equation",
         "footnote",
         "header",
         "footer",
         "page_number",
         "sidebar",
         "stamp",
+        "advertisement",
         "unknown",
     }
 )
@@ -61,12 +72,13 @@ ALL_BLOCK_ROLES: frozenset[str] = frozenset(
 # reconciled records and can be shown in overlays; retrieval excludes them by
 # default.
 DEFAULT_FURNITURE_ROLES: frozenset[BlockRole] = frozenset(
-    {"header", "footer", "page_number", "stamp"}
+    {"header", "footer", "page_number", "stamp", "advertisement"}
 )
 
 _PAGE_NUMBER_RE = re.compile(r"^(?:\d{1,7}|[ivxlcdm]{1,12})$", re.IGNORECASE)
 _CAPTION_RE = re.compile(
-    r"^(?:fig(?:ure)?|table|scheme|box|algorithm)\s*(?:[.:]|\d|[ivxlcdm]+)", re.IGNORECASE
+    r"^(?:fig(?:ure)?|table|scheme|box|algorithm)\b\s*(?:[.:]|\d|[ivxlcdm]+\b)",
+    re.IGNORECASE,
 )
 _HEADING_RE = re.compile(
     r"^(?:(?:\d+(?:\.\d+)*|[ivxlcdm]+)[.)]?\s+)?"
@@ -77,9 +89,7 @@ _HEADING_RE = re.compile(
 )
 _LIST_RE = re.compile(r"^(?:[\u2022\u25cf\u25aa*-]|\(?\d+[.)]|\(?[a-z][.)])\s+", re.IGNORECASE)
 _FOOTNOTE_MARKER_RE = re.compile(r"^(?:[*\u2020\u2021]|\d{1,3}(?=[A-Z]))")
-_NUMBERED_HEADING_RE = re.compile(
-    r"^\d+(?:\.\d+)*[.)]?\s+[A-Z][^\n]{0,140}$"
-)
+_NUMBERED_HEADING_RE = re.compile(r"^\d+(?:\.\d+)*[.)]?\s+[A-Z][^\n]{0,140}$")
 _BYLINE_RE = re.compile(r"^by\s+", re.IGNORECASE)
 _AFFILIATION_RE = re.compile(
     r"(?:\b(?:university|college|department|institute|laborator(?:y|ies)|school|faculty|"
@@ -93,6 +103,15 @@ _STRONG_AFFILIATION_RE = re.compile(
 )
 _AUTHOR_CONNECTOR_RE = re.compile(r"(?:,|\band\b|\b&\b)", re.IGNORECASE)
 _TABLEISH_RE = re.compile(r"(?:\t| {3,}|\|)")
+_ADVERTISEMENT_RE = re.compile(
+    r"(?:learn\s+more|visit\s+springer|springer\s+nature|check\s+for\s+updates|"
+    r"download\s+the\s+app|advertisement|crossmark)",
+    re.IGNORECASE,
+)
+_EQUATION_SYMBOL_RE = re.compile(
+    r"[=\u2211\u220f\u222b\u221a\u221e\u2264\u2265\u00b1\u00d7\u00f7"
+    r"\u2202\u2207\u03b1-\u03c9\u0391-\u03a9_^{}\\]"
+)
 _KNOWN_FURNITURE_RE = re.compile(
     r"(?:^proceedings\s+of\s+the\b.*\bcopyright\b|"
     r"\bpmlr\s+\d+\b.*\bcopyright\b|"
@@ -195,6 +214,11 @@ class ReadingOrderMetrics:
     physical_column_transitions: int
     semantic_column_transitions: int
     docling_mapping_ratio: float
+    geometric_column_transitions: int
+    docling_candidate_column_transitions: int
+    docling_candidate_forward_columns: bool
+    docling_order_accepted: bool
+    docling_rejection_reason: str | None
     unresolved_evidence_block_count: int
     unresolved_docling_element_count: int
     low_confidence_block_count: int
@@ -207,6 +231,11 @@ class ReadingOrderMetrics:
             "physical_column_transitions": self.physical_column_transitions,
             "semantic_column_transitions": self.semantic_column_transitions,
             "docling_mapping_ratio": self.docling_mapping_ratio,
+            "geometric_column_transitions": self.geometric_column_transitions,
+            "docling_candidate_column_transitions": self.docling_candidate_column_transitions,
+            "docling_candidate_forward_columns": self.docling_candidate_forward_columns,
+            "docling_order_accepted": self.docling_order_accepted,
+            "docling_rejection_reason": self.docling_rejection_reason,
             "unresolved_evidence_block_count": self.unresolved_evidence_block_count,
             "unresolved_docling_element_count": self.unresolved_docling_element_count,
             "low_confidence_block_count": self.low_confidence_block_count,
@@ -225,6 +254,7 @@ class ReconciledSemanticPage:
     omitted_evidence_block_ids: tuple[str, ...]
     unresolved_evidence_block_ids: tuple[str, ...]
     unresolved_docling_element_ids: tuple[str, ...]
+    mapping_records: tuple[SemanticMappingRecord, ...]
     metrics: ReadingOrderMetrics
 
     @property
@@ -250,6 +280,7 @@ class ReconciledSemanticPage:
             "omitted_evidence_block_ids": list(self.omitted_evidence_block_ids),
             "unresolved_evidence_block_ids": list(self.unresolved_evidence_block_ids),
             "unresolved_docling_element_ids": list(self.unresolved_docling_element_ids),
+            "mapping_records": [record.to_dict() for record in self.mapping_records],
             "metrics": self.metrics.to_dict(),
         }
 
@@ -415,7 +446,7 @@ def _docling_role(role: str | None) -> BlockRole | None:
         "table": "table_text",
         "table_caption": "caption",
         "figure_caption": "caption",
-        "formula": "body",
+        "formula": "equation",
         "list_item": "list",
     }
     if normalized in aliases:
@@ -460,7 +491,7 @@ def classify_block_roles(
             # assigned to a nearby native block when a provenance box overlaps
             # several elements, so they are treated as corroborating signals
             # rather than unconditional truth.
-            if docling_role == "figure_text":
+            if docling_role in {"figure_text", "equation"}:
                 role = docling_role
         if role is not None:
             roles[block.block_id] = role
@@ -473,18 +504,19 @@ def classify_block_roles(
             roles[block.block_id] = "page_number"
         elif _looks_vertical(block, page_width):
             roles[block.block_id] = "stamp"
-        elif top_ratio <= 0.055 and width_ratio < 0.75 and (
-            font_size is None or median_font is None or font_size <= median_font
+        elif (
+            top_ratio <= 0.055
+            and width_ratio < 0.75
+            and (font_size is None or median_font is None or font_size <= median_font)
         ):
             roles[block.block_id] = "header"
         elif bottom_ratio >= 0.965:
             roles[block.block_id] = "footer"
+        elif _ADVERTISEMENT_RE.search(text) and (top_ratio >= 0.55 or width_ratio >= 0.60):
+            roles[block.block_id] = "advertisement"
         elif _CAPTION_RE.match(text):
             roles[block.block_id] = "caption"
-        elif (
-            text.casefold().startswith(("abstract", "summary"))
-            and top_ratio <= 0.55
-        ) or (
+        elif (text.casefold().startswith(("abstract", "summary")) and top_ratio <= 0.55) or (
             block.page_number == 1
             and 0.15 <= top_ratio <= 0.55
             and width_ratio >= 0.72
@@ -498,10 +530,7 @@ def classify_block_roles(
             "correspondence to" in text.casefold()
             or (
                 block.page_number == 1
-                and (
-                    top_ratio <= 0.48
-                    or len(_AFFILIATION_RE.findall(text)) >= 2
-                )
+                and (top_ratio <= 0.48 or len(_AFFILIATION_RE.findall(text)) >= 2)
             )
         ):
             roles[block.block_id] = "affiliation"
@@ -516,18 +545,21 @@ def classify_block_roles(
         elif _LIST_RE.match(text):
             roles[block.block_id] = "list"
         elif (
+            len(text) <= 500
+            and len(_EQUATION_SYMBOL_RE.findall(text)) >= 2
+            and (
+                sum(character.isalpha() for character in text) / max(1, len(text)) < 0.62
+                or re.search(r"\(\d{1,3}\)\s*$", text)
+            )
+        ):
+            roles[block.block_id] = "equation"
+        elif (
             top_ratio >= 0.72
             and font_size is not None
             and median_font is not None
             and (
-                (
-                    font_size <= median_font * 0.98
-                    and _box_height(block) <= page_height * 0.09
-                )
-                or (
-                    font_size <= median_font * 1.02
-                    and _FOOTNOTE_MARKER_RE.match(text)
-                )
+                (font_size <= median_font * 0.98 and _box_height(block) <= page_height * 0.09)
+                or (font_size <= median_font * 1.02 and _FOOTNOTE_MARKER_RE.match(text))
             )
         ):
             roles[block.block_id] = "footnote"
@@ -546,7 +578,11 @@ def classify_block_roles(
             and len(text.split()) <= 12
             and not text.endswith((".", "?", "!"))
             and (
-                (font_size is not None and median_font is not None and font_size >= median_font * 1.15)
+                (
+                    font_size is not None
+                    and median_font is not None
+                    and font_size >= median_font * 1.15
+                )
                 or (text.isupper() and any(character.isalpha() for character in text))
             )
         ):
@@ -608,9 +644,9 @@ def _refine_contextual_roles(
     refined[abstract_marker.block.block_id] = "abstract"
     for item in content[abstract_index + 1 :]:
         text = _clean_text(item.block.text)
-        if (
-            _HEADING_RE.match(text) or _NUMBERED_HEADING_RE.match(text)
-        ) and not re.match(r"^(?:abstract|summary)\b", text, re.IGNORECASE):
+        if (_HEADING_RE.match(text) or _NUMBERED_HEADING_RE.match(text)) and not re.match(
+            r"^(?:abstract|summary)\b", text, re.IGNORECASE
+        ):
             break
         block_id = item.block.block_id
         if refined.get(block_id) in {"body", "author", "affiliation", "unknown"}:
@@ -679,9 +715,7 @@ def _normalize_auxiliary_order(
             ]
             if affiliations:
                 affiliation_ids = {item.block.block_id for item in affiliations}
-                result = [
-                    item for item in result if item.block.block_id not in affiliation_ids
-                ]
+                result = [item for item in result if item.block.block_id not in affiliation_ids]
                 abstract_position = next(
                     index
                     for index, item in enumerate(result)
@@ -710,6 +744,21 @@ def _normalize_auxiliary_order(
 
 
 def _detect_column_split(blocks: Sequence[TextBlock], page_width: float) -> _Split | None:
+    def is_centered_separator_or_marker(block: TextBlock) -> bool:
+        """Ignore centered furniture when estimating recurring column centers.
+
+        Scholarly first pages commonly contain author/affiliation lines and
+        bottom publication furniture that are narrower than our general
+        full-width cutoff but still span the gutter.  A centered page number is
+        the opposite extreme: very narrow, yet equally capable of creating a
+        spurious third center cluster.  Both belong in the later bridge/marker
+        ordering step, not in the evidence used to infer column centers.
+        """
+
+        width_ratio = _box_width(block) / max(page_width, 1.0)
+        centered = abs(_center_x(block) - page_width / 2.0) <= page_width * 0.12
+        return centered and (width_ratio >= 0.38 or width_ratio <= 0.08)
+
     candidates = [
         block
         for block in blocks
@@ -717,6 +766,7 @@ def _detect_column_split(blocks: Sequence[TextBlock], page_width: float) -> _Spl
         and _clean_text(block.text)
         and _box_width(block) <= page_width * 0.58
         and not _looks_vertical(block, page_width)
+        and not is_centered_separator_or_marker(block)
     ]
     if len(candidates) < 2:
         return None
@@ -738,9 +788,11 @@ def _detect_column_split(blocks: Sequence[TextBlock], page_width: float) -> _Spl
             continue
         left_edge = max(block.bbox.x1 for block in left)
         right_edge = min(block.bbox.x0 for block in right)
-        split_x = (left_edge + right_edge) / 2.0 if right_edge > left_edge else (
-            centers[index - 1][0] + centers[index][0]
-        ) / 2.0
+        split_x = (
+            (left_edge + right_edge) / 2.0
+            if right_edge > left_edge
+            else (centers[index - 1][0] + centers[index][0]) / 2.0
+        )
         crossing = sum(
             1
             for block in candidates
@@ -763,7 +815,9 @@ def _detect_column_split(blocks: Sequence[TextBlock], page_width: float) -> _Spl
     return best[1] if best is not None else None
 
 
-def _merge_vertical_intervals(blocks: Sequence[TextBlock], tolerance: float) -> list[tuple[float, float]]:
+def _merge_vertical_intervals(
+    blocks: Sequence[TextBlock], tolerance: float
+) -> list[tuple[float, float]]:
     intervals: list[tuple[float, float]] = []
     for block in sorted(blocks, key=lambda item: (item.bbox.y0, item.bbox.y1)):
         if intervals and block.bbox.y0 <= intervals[-1][1] + tolerance:
@@ -793,7 +847,9 @@ def _semantic_geometry(
         region_counter += 1
         region_id = f"R{region_counter:03d}"
         if columns == 1:
-            ordered = sorted(region_blocks, key=lambda item: (item.bbox.y0, item.bbox.x0, item.block_index))
+            ordered = sorted(
+                region_blocks, key=lambda item: (item.bbox.y0, item.bbox.x0, item.block_index)
+            )
             source: SemanticOrderSource = (
                 "geometric_fallback" if force_fallback else "native_single_column"
             )
@@ -828,7 +884,9 @@ def _semantic_geometry(
                         confidence=confidence,
                     )
                 )
-        region_confidence = split.confidence if split is not None else (0.88 if force_fallback else 0.97)
+        region_confidence = (
+            split.confidence if split is not None else (0.88 if force_fallback else 0.97)
+        )
         regions.append(
             SemanticRegion(
                 region_id=region_id,
@@ -846,6 +904,66 @@ def _semantic_geometry(
             return
         split = _detect_column_split(region_blocks, page_width)
         if split is None:
+            # A dense figure/table can populate the horizontal center with many
+            # small labels and hide the clear two-column body beneath it.  A
+            # short, broad caption or heading is still a reliable vertical
+            # separator, so segment around it before declaring the whole page
+            # single-column and retry column detection within each band.
+            broad_candidates = [
+                block
+                for block in region_blocks
+                if block.block_type == "text"
+                and _clean_text(block.text)
+                and _box_width(block) >= page_width * 0.72
+                and (block.bbox.y1 - block.bbox.y0) <= page_height * 0.12
+                and not _looks_vertical(block, page_width)
+            ]
+            broad_separators = [
+                separator
+                for separator in broad_candidates
+                if _detect_column_split(
+                    [
+                        block
+                        for block in region_blocks
+                        if block.block_id != separator.block_id
+                        and _center_y(block) < separator.bbox.y0
+                    ],
+                    page_width,
+                )
+                is not None
+                or _detect_column_split(
+                    [
+                        block
+                        for block in region_blocks
+                        if block.block_id != separator.block_id
+                        and _center_y(block) > separator.bbox.y1
+                    ],
+                    page_width,
+                )
+                is not None
+            ]
+            if broad_separators and depth < 5:
+                intervals = _merge_vertical_intervals(
+                    broad_separators, tolerance=page_height * 0.008
+                )
+                separator_ids = {block.block_id for block in broad_separators}
+                remaining = [
+                    block for block in region_blocks if block.block_id not in separator_ids
+                ]
+                for y0, y1 in intervals:
+                    separator_midpoint = (y0 + y1) / 2.0
+                    before = [block for block in remaining if _center_y(block) < separator_midpoint]
+                    order_band(before, depth + 1)
+                    before_ids = {block.block_id for block in before}
+                    remaining = [block for block in remaining if block.block_id not in before_ids]
+                    crossing = [
+                        block
+                        for block in broad_separators
+                        if block.bbox.y0 <= y1 and block.bbox.y1 >= y0
+                    ]
+                    add_region(crossing, columns=1, split=None, force_fallback=True)
+                order_band(remaining, depth + 1)
+                return
             add_region(region_blocks, columns=1, split=None, force_fallback=depth > 0)
             return
 
@@ -887,97 +1005,63 @@ def _semantic_geometry(
     return placed, regions
 
 
-def _bbox_similarity(first: BoundingBox, second: BoundingBox, page_diagonal: float) -> tuple[float, float]:
-    x0 = max(first.x0, second.x0)
-    y0 = max(first.y0, second.y0)
-    x1 = min(first.x1, second.x1)
-    y1 = min(first.y1, second.y1)
-    intersection = max(0.0, x1 - x0) * max(0.0, y1 - y0)
-    first_area = max(1.0, (first.x1 - first.x0) * (first.y1 - first.y0))
-    second_area = max(1.0, (second.x1 - second.x0) * (second.y1 - second.y0))
-    overlap = intersection / min(first_area, second_area)
-    center_distance = math.hypot(
-        (first.x0 + first.x1 - second.x0 - second.x1) / 2.0,
-        (first.y0 + first.y1 - second.y0 - second.y1) / 2.0,
-    )
-    proximity = 1.0 - min(1.0, center_distance / max(page_diagonal, 1.0))
-    return overlap, proximity
-
-
-def _text_similarity(first: str, second: str) -> float:
-    left = _normalized_match_text(first)
-    right = _normalized_match_text(second)
-    if not left or not right:
-        return 0.0
-    sequence = SequenceMatcher(None, left, right, autojunk=False).ratio()
-    shorter, longer = (left, right) if len(left) <= len(right) else (right, left)
-    containment = min(0.96, 0.72 + len(shorter) / max(len(longer), 1) * 0.24) if (
-        len(shorter) >= 8 and shorter in longer
-    ) else 0.0
-    left_tokens = set(left.split())
-    right_tokens = set(right.split())
-    token_score = len(left_tokens & right_tokens) / max(len(left_tokens | right_tokens), 1)
-    return max(sequence, containment, token_score)
-
-
 def _match_docling_elements(
     blocks: Sequence[TextBlock],
     roles: Mapping[str, BlockRole],
     elements: Sequence[DoclingOrderElement],
     page_width: float,
     page_height: float,
-) -> tuple[dict[str, list[tuple[DoclingOrderElement, float]]], set[str]]:
+) -> tuple[
+    dict[str, list[tuple[DoclingOrderElement, float]]],
+    set[str],
+    tuple[SemanticMappingRecord, ...],
+]:
+    # A native/geometric page has no Docling reconciliation attempt to audit.
+    # Reporting every native block as an unresolved Docling mapping in that case
+    # would incorrectly degrade otherwise reliable single-column extraction.
+    if not elements:
+        return {}, set(), ()
+
+    native_items = [
+        NativeAlignmentItem(
+            block_id=block.block_id,
+            order_index=index,
+            text=block.text,
+            bbox=block.bbox,
+            role=roles.get(block.block_id),
+        )
+        for index, block in enumerate(blocks)
+    ]
+    element_by_id = {element.element_id: element for element in elements}
+    docling_items = [
+        DoclingAlignmentItem(
+            element_id=element.element_id,
+            order_index=element.order_index,
+            text=element.text,
+            bbox=element.bbox,
+            role=_docling_role(element.role),
+            confidence=element.confidence,
+        )
+        for element in elements
+    ]
+    page_number = elements[0].page_number if elements else (blocks[0].page_number if blocks else 1)
+    alignment = align_docling_to_native(
+        native_items,
+        docling_items,
+        page_number=page_number,
+        page_width=page_width,
+        page_height=page_height,
+    )
     matches: dict[str, list[tuple[DoclingOrderElement, float]]] = defaultdict(list)
-    seen_elements: set[str] = set()
-    diagonal = math.hypot(page_width, page_height)
-    candidates_by_block: dict[
-        str, list[tuple[float, DoclingOrderElement]]
-    ] = defaultdict(list)
-    for element in elements:
-        scored_blocks: list[tuple[float, TextBlock]] = []
-        for block in blocks:
-            text_score = _text_similarity(block.text, element.text)
-            if element.bbox is not None:
-                overlap, proximity = _bbox_similarity(block.bbox, element.bbox, diagonal)
-            else:
-                overlap, proximity = 0.0, 0.0
-            role = _docling_role(element.role)
-            role_bonus = 0.08 if role is not None and role == roles.get(block.block_id) else 0.0
-            score = text_score * 0.50 + overlap * 0.36 + proximity * 0.14 + role_bonus
-            plausible = (
-                text_score >= 0.88
-                or overlap >= 0.62
-                or (text_score >= 0.20 and overlap >= 0.14)
+    for record in alignment.matched_records:
+        for block_id in record.native_block_ids:
+            matches[block_id].extend(
+                (element_by_id[element_id], record.scores.total)
+                for element_id in record.docling_element_ids
             )
-            if plausible and score >= 0.48:
-                bounded_score = min(score, 1.0)
-                scored_blocks.append((bounded_score, block))
-                candidates_by_block[block.block_id].append((bounded_score, element))
-        if not scored_blocks:
-            continue
-        score, block = max(
-            scored_blocks,
-            key=lambda item: (item[0], -item[1].block_index),
-        )
-        matches[block.block_id].append((element, score))
-        seen_elements.add(element.element_id)
-
-    # A Docling paragraph can encompass several native blocks. Ensure every
-    # plausible native content block retains an evidence mapping even when its
-    # best Docling element was already assigned to a neighbouring fragment.
-    for block in blocks:
-        if block.block_id in matches or not candidates_by_block[block.block_id]:
-            continue
-        score, element = max(
-            candidates_by_block[block.block_id],
-            key=lambda item: (item[0], -item[1].order_index),
-        )
-        matches[block.block_id].append((element, score))
-        seen_elements.add(element.element_id)
-
     for block_matches in matches.values():
-        block_matches.sort(key=lambda item: (item[0].order_index, -item[1]))
-    return dict(matches), seen_elements
+        block_matches.sort(key=lambda item: (item[0].order_index, item[0].element_id))
+    return dict(matches), set(alignment.matched_docling_ids), alignment.records
 
 
 def _insert_unmatched_geometrically(
@@ -1019,13 +1103,18 @@ def _insert_unmatched_geometrically(
         if (
             previous_geometric_id is not None
             and previous_geometric_id in current_ids
-            and (next_id is None or current_ids.index(previous_geometric_id) < current_ids.index(next_id))
+            and (
+                next_id is None
+                or current_ids.index(previous_geometric_id) < current_ids.index(next_id)
+            )
         ):
             insertion = current_ids.index(previous_geometric_id) + 1
         elif previous_id is not None and next_id is not None:
             previous_position = current_ids.index(previous_id)
             next_position = current_ids.index(next_id)
-            insertion = next_position if previous_position < next_position else previous_position + 1
+            insertion = (
+                next_position if previous_position < next_position else previous_position + 1
+            )
         elif previous_id is not None:
             insertion = current_ids.index(previous_id) + 1
         elif next_id is not None:
@@ -1048,6 +1137,16 @@ def _column_transition_count(items: Sequence[_PlacedBlock]) -> int:
     )
 
 
+def _has_forward_column_sequence(items: Sequence[_PlacedBlock]) -> bool:
+    labels_by_region: dict[str, list[int]] = defaultdict(list)
+    for item in items:
+        if item.column_index in {0, 1}:
+            labels = labels_by_region[item.region_id]
+            if not labels or labels[-1] != item.column_index:
+                labels.append(item.column_index)
+    return all(labels in ([0], [1], [0, 1]) for labels in labels_by_region.values())
+
+
 def _physical_column_transition_count(
     blocks: Sequence[TextBlock], placements: Mapping[str, _PlacedBlock]
 ) -> int:
@@ -1066,6 +1165,7 @@ def reconcile_page(
     docling_page_complete: bool = False,
     docling_page_reliable: bool = True,
     min_docling_mapping_ratio: float = 0.70,
+    min_block_order_confidence: float = 0.65,
     furniture_roles: frozenset[BlockRole] = DEFAULT_FURNITURE_ROLES,
 ) -> ReconciledSemanticPage:
     """Reconcile native evidence into deterministic, page-safe semantic order.
@@ -1078,6 +1178,8 @@ def reconcile_page(
 
     if not 0.0 <= min_docling_mapping_ratio <= 1.0:
         raise ValueError("min_docling_mapping_ratio must be between zero and one")
+    if not 0.0 <= min_block_order_confidence <= 1.0:
+        raise ValueError("min_block_order_confidence must be between zero and one")
     inferred_page_number = page_number or (blocks[0].page_number if blocks else 1)
     geometric, regions = _semantic_geometry(blocks, page_width, page_height)
     placements = {item.block.block_id: item for item in geometric}
@@ -1088,9 +1190,11 @@ def reconcile_page(
         page_height,
         repeated_furniture=repeated_furniture,
     )
-    page_elements = [element for element in docling_elements if element.page_number == inferred_page_number]
-    matches, matched_element_ids = _match_docling_elements(
-        blocks,
+    page_elements = [
+        element for element in docling_elements if element.page_number == inferred_page_number
+    ]
+    matches, matched_element_ids, mapping_records = _match_docling_elements(
+        [item.block for item in geometric],
         preliminary_roles,
         page_elements,
         page_width,
@@ -1101,18 +1205,42 @@ def reconcile_page(
     ]
     mapped_content_count = sum(block.block_id in matches for block in content_blocks)
     mapping_ratio = mapped_content_count / len(content_blocks) if content_blocks else 1.0
-    use_docling = (
+    docling_eligible = (
         bool(page_elements)
         and docling_page_complete
         and docling_page_reliable
         and mapping_ratio >= min_docling_mapping_ratio
     )
-    ordered = _insert_unmatched_geometrically(geometric, matches) if use_docling else list(geometric)
+    docling_candidate = _insert_unmatched_geometrically(geometric, matches)
+    geometric_transitions = _column_transition_count(geometric)
+    docling_candidate_transitions = _column_transition_count(docling_candidate)
+    docling_candidate_forward = _has_forward_column_sequence(docling_candidate)
+    docling_layout_consistent = (
+        docling_candidate_transitions <= geometric_transitions and docling_candidate_forward
+    )
+    use_docling = docling_eligible and docling_layout_consistent
+    if not page_elements:
+        docling_rejection_reason = "no_page_elements"
+    elif not docling_page_complete:
+        docling_rejection_reason = "page_coverage_incomplete"
+    elif not docling_page_reliable:
+        docling_rejection_reason = "page_conversion_unreliable"
+    elif mapping_ratio < min_docling_mapping_ratio:
+        docling_rejection_reason = "mapping_ratio_below_threshold"
+    elif not docling_candidate_forward:
+        docling_rejection_reason = "candidate_reverses_or_reenters_columns"
+    elif not docling_layout_consistent:
+        docling_rejection_reason = "candidate_increases_column_transitions"
+    else:
+        docling_rejection_reason = None
+    ordered = docling_candidate if use_docling else list(geometric)
 
     docling_roles: dict[str, BlockRole] = {}
     for block_id, block_matches in matches.items():
         mapped_roles = [
-            role for element, _score in block_matches if (role := _docling_role(element.role)) is not None
+            role
+            for element, _score in block_matches
+            if (role := _docling_role(element.role)) is not None
         ]
         if mapped_roles:
             docling_roles[block_id] = Counter(mapped_roles).most_common(1)[0][0]
@@ -1148,7 +1276,7 @@ def reconcile_page(
         else:
             source = item.source
             confidence = item.confidence
-        if confidence < 0.72:
+        if confidence < min_block_order_confidence:
             low_confidence_count += 1
         role = roles[item.block.block_id]
         reconciled.append(
@@ -1158,13 +1286,16 @@ def reconcile_page(
                 text=item.block.text,
                 bbox=item.block.bbox,
                 physical_order_index=next(
-                    index for index, block in enumerate(blocks) if block.block_id == item.block.block_id
+                    index
+                    for index, block in enumerate(blocks)
+                    if block.block_id == item.block.block_id
                 ),
                 semantic_order_index=semantic_index,
                 semantic_order_source=source,
                 semantic_order_confidence=confidence,
                 role=role,
-                included_in_semantic_chunks=role not in furniture_roles and bool(item.block.text.strip()),
+                included_in_semantic_chunks=role not in furniture_roles
+                and bool(item.block.text.strip()),
                 region_id=item.region_id,
                 column_index=item.column_index,
                 evidence_block_ids=(item.block.block_id,),
@@ -1176,10 +1307,14 @@ def reconcile_page(
         )
 
     unresolved_evidence = tuple(
-        block.block_id for block in content_blocks if page_elements and block.block_id not in matches
+        block.block_id
+        for block in content_blocks
+        if page_elements and block.block_id not in matches
     )
     unresolved_docling = tuple(
-        element.element_id for element in page_elements if element.element_id not in matched_element_ids
+        element.element_id
+        for element in page_elements
+        if element.element_id not in matched_element_ids
     )
     physical_transitions = _physical_column_transition_count(blocks, placements)
     semantic_transitions = _column_transition_count(ordered)
@@ -1189,16 +1324,25 @@ def reconcile_page(
         bool(unresolved_evidence) or bool(unresolved_docling) or not docling_page_complete
     )
     column_risk = detected_columns > 1 and (
-        (native_interleaving and not use_docling) or unresolved_mapping_risk or low_confidence_count > 0
+        (native_interleaving and not use_docling)
+        or unresolved_mapping_risk
+        or low_confidence_count > 0
     )
     semantic_order_reliable = not column_risk and (
-        detected_columns == 1 or use_docling or all(region.confidence >= 0.72 for region in regions)
+        detected_columns == 1
+        or use_docling
+        or all(region.confidence >= min_block_order_confidence for region in regions)
     )
     metrics = ReadingOrderMetrics(
         detected_column_count=detected_columns,
         physical_column_transitions=physical_transitions,
         semantic_column_transitions=semantic_transitions,
         docling_mapping_ratio=mapping_ratio if page_elements else 0.0,
+        geometric_column_transitions=geometric_transitions,
+        docling_candidate_column_transitions=docling_candidate_transitions,
+        docling_candidate_forward_columns=docling_candidate_forward,
+        docling_order_accepted=use_docling,
+        docling_rejection_reason=docling_rejection_reason,
         unresolved_evidence_block_count=len(unresolved_evidence),
         unresolved_docling_element_count=len(unresolved_docling),
         low_confidence_block_count=low_confidence_count,
@@ -1215,6 +1359,7 @@ def reconcile_page(
         omitted_evidence_block_ids=omitted,
         unresolved_evidence_block_ids=unresolved_evidence,
         unresolved_docling_element_ids=unresolved_docling,
+        mapping_records=mapping_records,
         metrics=metrics,
     )
 
@@ -1226,6 +1371,7 @@ def reconcile_document(
     complete_docling_pages: frozenset[int] = frozenset(),
     reliable_docling_pages: frozenset[int] | None = None,
     min_docling_mapping_ratio: float = 0.70,
+    min_block_order_confidence: float = 0.65,
     furniture_roles: frozenset[BlockRole] = DEFAULT_FURNITURE_ROLES,
 ) -> ReconciledSemanticDocument:
     repeated = detect_repeated_furniture(pages)
@@ -1242,6 +1388,7 @@ def reconcile_document(
             docling_page_complete=page.page_number in complete_docling_pages,
             docling_page_reliable=page.page_number in reliable_docling_pages,
             min_docling_mapping_ratio=min_docling_mapping_ratio,
+            min_block_order_confidence=min_block_order_confidence,
             furniture_roles=furniture_roles,
         )
         for page in pages

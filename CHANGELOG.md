@@ -4,6 +4,47 @@ All notable changes to Legiverted will be documented in this file.
 
 The project follows [Semantic Versioning](https://semver.org/) after the first stable release. While the project is pre-1.0, output-schema changes may still be breaking and will be called out explicitly.
 
+## [0.3.0] - 2026-07-20
+
+### Added
+
+- Output schema `3.0`, with 19 Draft 2020-12 contracts under `schemas/v3/`; schema 1.0 and 2.0 remain byte-for-byte preserved.
+- Explicit Docling-to-native mapping records for deterministic `one_to_one`, `one_to_many`, and `many_to_one` relations, including text, bounding-box, role, sequence, total scores, and unresolved reasons.
+- Page-local order diagnostics that identify the region, transition, related mappings, confidence, and reason behind semantic-order decisions or warnings.
+- Scoped document, page, and chunk quality assessments with stable issue IDs, dimensions, reasons, and the four readiness states.
+- Optional deterministic cross-page paragraph assemblies that retain page-safe source segments and never replace citation-safe chunks.
+- Typed, evidence-linked note records for affiliations, author notes, correspondence, equal-contribution notes, scholarly footnotes, endnotes, and unresolved notes.
+- OCR preprocessing, Tesseract word-level boxes, content-addressed local OCR cache records, and cache provenance.
+- Content-addressed Docling conversion caching, configurable page batching, and explicit reliable/unreliable page lists.
+- Vector-visual region detection and semantic exclusion/linking for text inside charts, diagrams, advertisements, and other drawing-heavy areas.
+- `artifact_registry.json`, containing relative artifact paths, media types, schema references, record counts, and SHA-256 hashes.
+- Read-only `legiverted inspect-page` and `legiverted qa` commands for existing schema-2.0 and schema-3.0 output directories.
+- Synthetic automated fixtures plus a manual regression suite of seven local, non-redistributable PDFs. Neither the PDFs nor their full outputs are tracked.
+
+### Changed
+
+- Package version is `0.3.0`; new processing runs emit `schema_version: "3.0"`.
+- Agent-facing pages and chunks now expose scoped quality and paragraph IDs while retaining physical-page safety and evidence provenance.
+- Semantic blocks link to mapping, figure, table, OCR, and continuation records without modifying native evidence.
+- QA issues now include stable `issue_id`, quality dimension, scope, optional chunk ID, and structured evidence.
+- Docling page reliability is distinct from page presence. Pages represented by an unreliable conversion batch use deterministic fallback rather than being treated as reliable Docling order.
+- The deprecated Docling `generate_table_images` option was removed.
+- OCR cache keys include source-image bytes, engine/version, languages, PSM, and preprocessing configuration; stale or incompatible entries are not reused.
+- Vector-only regions are recorded separately from embedded raster assets and canonical scholarly figures.
+- `make schemas` generates schema 3.0 only, and `make schemas-check` verifies freshness while proving retained schema 1.0/2.0 contracts were not modified.
+
+### Migration
+
+- Schema-2.0 consumers must select contracts under `schemas/v3/`, accept the new scoped-quality fields, and follow explicit mapping/diagnostic/paragraph/note artifacts.
+- Semantic block and chunk IDs can change when improved reconciliation changes reading order. Physical pages, native evidence block IDs, source hashes, and bounding boxes remain the stable migration anchors.
+- `structured/footnotes.jsonl` remains a compatibility-oriented subset; new consumers should use `structured/notes.jsonl`.
+- Cross-page assemblies are comprehension aids only. Citation-safe retrieval remains page bounded.
+
+### Security and privacy
+
+- No LLM, generative API, hosted inference service, cloud OCR, API key, or optional cloud-processing path was added.
+- Cache locations and runtime absolute paths are not persisted as provenance paths; artifacts retain content keys and relative output paths.
+
 ## [0.2.0] - 2026-07-20
 
 - Treat local raster OCR below mean confidence 60 as unresolved risk by default; custom profiles may override the threshold.
@@ -65,3 +106,4 @@ The project follows [Semantic Versioning](https://semver.org/) after the first s
 
 [0.1.0]: https://github.com/changazo/legiverted/releases/tag/v0.1.0
 [0.2.0]: https://github.com/changazo/legiverted/releases/tag/v0.2.0
+[0.3.0]: https://github.com/changazo/legiverted/releases/tag/v0.3.0

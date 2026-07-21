@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Push-Location $RepoRoot
 try {
-    $syncArgs = @("sync", "--extra", "ocr")
+    $syncArgs = @("sync", "--locked", "--extra", "full")
     if ($Dev) {
         $syncArgs += @("--group", "dev")
     }
@@ -14,9 +14,6 @@ try {
         $syncArgs += "--no-dev"
     }
     & uv @syncArgs
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-    & uv pip install -r requirements/docling.txt
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 finally {

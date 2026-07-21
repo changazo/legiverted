@@ -1,0 +1,130 @@
+{
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/vector-visual.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bbox": {
+      "$ref": "#/$defs/BoundingBox"
+    },
+    "confidence": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "drawing_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Drawing Count",
+      "type": "integer"
+    },
+    "drawing_indices": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Drawing Indices",
+      "type": "array"
+    },
+    "page_area_ratio": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Page Area Ratio",
+      "type": "number"
+    },
+    "page_number": {
+      "minimum": 1,
+      "title": "Page Number",
+      "type": "integer"
+    },
+    "primitive_count": {
+      "minimum": 0,
+      "title": "Primitive Count",
+      "type": "integer"
+    },
+    "risk_flags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Risk Flags",
+      "type": "array"
+    },
+    "rotated_text_overlap_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Rotated Text Overlap Count",
+      "type": "integer"
+    },
+    "rotated_text_overlap_ratio": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Rotated Text Overlap Ratio",
+      "type": "number"
+    },
+    "source": {
+      "const": "pymupdf_vector_drawings",
+      "default": "pymupdf_vector_drawings",
+      "title": "Source",
+      "type": "string"
+    },
+    "text_line_overlap_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Text Line Overlap Count",
+      "type": "integer"
+    },
+    "vector_visual_id": {
+      "title": "Vector Visual Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vector_visual_id",
+    "page_number",
+    "bbox",
+    "drawing_indices",
+    "drawing_count",
+    "primitive_count",
+    "page_area_ratio",
+    "text_line_overlap_count",
+    "rotated_text_overlap_count",
+    "rotated_text_overlap_ratio",
+    "confidence",
+    "risk_flags",
+    "source"
+  ],
+  "title": "VectorVisualRecord",
+  "type": "object"
+}

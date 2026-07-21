@@ -5,7 +5,7 @@ import importlib.util
 import shutil
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any, NoReturn
 
 import requests
 import typer
@@ -14,6 +14,7 @@ from rich.table import Table
 
 from legiverted import __version__
 from legiverted.config import PROFILE_NAMES
+from legiverted.diagnostics import inspect_existing_qa, inspect_output_page
 from legiverted.exceptions import InputError, LegivertedError
 from legiverted.models import ProcessResult
 from legiverted.pipeline import process_pdf
@@ -61,6 +62,47 @@ def _emit_result(result: ProcessResult, machine_json: bool) -> None:
         console.print(f"Warnings: {result.warning_count}")
     else:
         console.print(f"[bold red]Failed:[/bold red] {result.error}")
+
+
+def _emit_diagnostic(payload: dict[str, Any], machine_json: bool) -> None:
+    if machine_json:
+        typer.echo(json_stdout(payload))
+        return
+    if payload.get("ok"):
+        command = str(payload.get("command", "diagnostic"))
+        console.print(f"[bold green]{command}[/bold green] {payload.get('document_id') or '-'}")
+        if payload.get("page_number") is not None:
+            console.print(f"Physical page: {payload['page_number']} of {payload.get('page_count')}")
+        if command == "qa":
+            console.print(
+                f"Issues: {payload.get('error_count', 0)} errors, "
+                f"{payload.get('warning_count', 0)} warnings"
+            )
+        else:
+            console.print(
+                f"Semantic blocks: {len(payload.get('semantic_blocks', []))}; "
+                f"chunks: {len(payload.get('chunks', []))}; "
+                f"QA issues: {len(payload.get('qa_issues', []))}"
+            )
+        return
+    console.print(f"[bold red]Failed:[/bold red] {payload.get('error')}")
+
+
+def _raise_diagnostic_error(exc: Exception, machine_json: bool) -> NoReturn:
+    if isinstance(exc, InputError):
+        code = EXIT_INPUT
+    elif isinstance(exc, LegivertedError):
+        name = exc.__class__.__name__
+        code = EXIT_QA if name == "QAError" else EXIT_PROCESSING
+        if name == "DependencyUnavailableError":
+            code = EXIT_DEPENDENCY
+    else:
+        code = EXIT_INTERNAL
+    message = str(exc)
+    if code == EXIT_INTERNAL:
+        message = f"Unexpected internal error: {message}"
+    _emit_diagnostic({"ok": False, "exit_code": code, "error": message}, machine_json)
+    raise typer.Exit(code) from exc
 
 
 @app.command()
@@ -158,6 +200,52 @@ def process(
         raise typer.Exit(EXIT_INTERNAL) from exc
 
 
+@app.command("inspect-page")
+def inspect_page(
+    output_dir: Annotated[
+        Path,
+        typer.Argument(help="Path to an existing Legiverted document output directory."),
+    ],
+    page: Annotated[
+        int,
+        typer.Argument(help="One-based physical PDF page number to inspect."),
+    ],
+    machine_json: Annotated[
+        bool,
+        typer.Option("--json", help="Write exactly one machine-readable JSON object to stdout."),
+    ] = False,
+) -> None:
+    """Read the evidence, semantics, retrieval records, and QA for one page."""
+    try:
+        payload = inspect_output_page(output_dir, page)
+        _emit_diagnostic(payload, machine_json)
+    except Exception as exc:
+        _raise_diagnostic_error(exc, machine_json)
+
+
+@app.command("qa")
+def qa(
+    output_dir: Annotated[
+        Path,
+        typer.Argument(help="Path to an existing Legiverted document output directory."),
+    ],
+    machine_json: Annotated[
+        bool,
+        typer.Option("--json", help="Write exactly one machine-readable JSON object to stdout."),
+    ] = False,
+    page: Annotated[
+        int | None,
+        typer.Option("--page", help="Filter issues to one physical PDF page."),
+    ] = None,
+) -> None:
+    """Read an existing QA report, optionally filtered to one physical page."""
+    try:
+        payload = inspect_existing_qa(output_dir, page)
+        _emit_diagnostic(payload, machine_json)
+    except Exception as exc:
+        _raise_diagnostic_error(exc, machine_json)
+
+
 @app.command()
 def doctor(
     machine_json: Annotated[
@@ -213,7 +301,9 @@ def doctor(
     table.add_column("Available")
     table.add_column("Version")
     for row in package_rows:
-        table.add_row(str(row["name"]), "yes" if bool(row["available"]) else "no", str(row["version"] or "-"))
+        table.add_row(
+            str(row["name"]), "yes" if bool(row["available"]) else "no", str(row["version"] or "-")
+        )
     console.print(table)
 
     system_table = Table(title="System executables")
@@ -222,7 +312,9 @@ def doctor(
     for row in executable_rows:
         system_table.add_row(str(row["name"]), "yes" if bool(row["available"]) else "no")
     console.print(system_table)
-    console.print(f"GROBID at {grobid_url}: {'available' if grobid['available'] else 'unavailable'}")
+    console.print(
+        f"GROBID at {grobid_url}: {'available' if grobid['available'] else 'unavailable'}"
+    )
 
 
 @app.command()

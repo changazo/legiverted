@@ -45,7 +45,9 @@ def _text_block_from_dict(page_number: int, block_index: int, raw: dict[str, Any
             spans.append(
                 TextSpan(
                     text=text,
-                    bbox=_bbox(raw_span.get("bbox", raw_line.get("bbox", raw.get("bbox", [0, 0, 0, 0])))),
+                    bbox=_bbox(
+                        raw_span.get("bbox", raw_line.get("bbox", raw.get("bbox", [0, 0, 0, 0])))
+                    ),
                     font=str(raw_span.get("font")) if raw_span.get("font") is not None else None,
                     size=float(raw_span.get("size")) if raw_span.get("size") is not None else None,
                     flags=int(raw_span.get("flags")) if raw_span.get("flags") is not None else None,
@@ -191,11 +193,15 @@ def extract_document(
             record = PageRecord(
                 page_index=page_index,
                 page_number=page_number,
-                pdf_page_label=(pdf_page_labels[page_index] if page_index < len(pdf_page_labels) else None),
+                pdf_page_label=(
+                    pdf_page_labels[page_index] if page_index < len(pdf_page_labels) else None
+                ),
                 width=float(page.rect.width),
                 height=float(page.rect.height),
                 rotation=int(page.rotation),
-                extraction_source="ocr_enriched" if extraction_source == "ocr_enriched" else "native",
+                extraction_source="ocr_enriched"
+                if extraction_source == "ocr_enriched"
+                else "native",
                 raw_text=raw_text,
                 normalized_text=normalized,
                 character_count=len(normalized),
@@ -205,7 +211,9 @@ def extract_document(
             pages.append(record)
             page_blocks.append(blocks)
             candidate_sets.append(
-                detect_page_number_candidates(blocks, float(page.rect.width), float(page.rect.height))
+                detect_page_number_candidates(
+                    blocks, float(page.rect.width), float(page.rect.height)
+                )
             )
 
         printed_labels = reconcile_printed_page_labels(

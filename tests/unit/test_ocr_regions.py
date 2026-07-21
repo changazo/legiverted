@@ -30,9 +30,7 @@ def _mixed_page_pdf(path: Path) -> None:
     document.close()
 
 
-def test_native_caption_plus_raster_body_triggers_region_risk(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_native_caption_plus_raster_body_triggers_region_risk(tmp_path: Path, monkeypatch) -> None:
     pdf = tmp_path / "mixed.pdf"
     _mixed_page_pdf(pdf)
     page = PageRecord(
@@ -88,9 +86,7 @@ def test_native_caption_plus_raster_body_triggers_region_risk(
     assert records[0].overlapping_native_chars == 0
 
 
-def test_wide_shallow_raster_prompt_is_not_missed(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_wide_shallow_raster_prompt_is_not_missed(tmp_path: Path, monkeypatch) -> None:
     pdf = tmp_path / "wide-prompt.pdf"
     _mixed_page_pdf(pdf)
     page = PageRecord(
@@ -152,9 +148,9 @@ def test_wide_shallow_raster_prompt_is_not_missed(
 def test_tesseract_tsv_quotes_do_not_absorb_coordinate_rows() -> None:
     tsv = (
         "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
-        "5\t1\t1\t1\t1\t1\t10\t10\t20\t10\t91.0\t\"Care\n"
+        '5\t1\t1\t1\t1\t1\t10\t10\t20\t10\t91.0\t"Care\n'
         "5\t1\t1\t1\t1\t2\t35\t10\t10\t10\t92.0\t&\n"
-        "5\t1\t1\t1\t1\t3\t50\t10\t30\t10\t93.0\tService\"\n"
+        '5\t1\t1\t1\t1\t3\t50\t10\t30\t10\t93.0\tService"\n'
     )
 
     words, confidences = _parse_tesseract_tsv(tsv)

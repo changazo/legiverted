@@ -1,0 +1,265 @@
+{
+  "$defs": {
+    "ScopedQualityAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "assessment_id": {
+          "title": "Assessment Id",
+          "type": "string"
+        },
+        "chunk_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chunk Id"
+        },
+        "citation_ready": {
+          "title": "Citation Ready",
+          "type": "boolean"
+        },
+        "extraction_complete": {
+          "title": "Extraction Complete",
+          "type": "boolean"
+        },
+        "issue_codes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Issue Codes",
+          "type": "array"
+        },
+        "issue_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Issue Ids",
+          "type": "array"
+        },
+        "page_number": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page Number"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "scope": {
+          "enum": [
+            "document",
+            "page",
+            "chunk"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "semantic_order_reliable": {
+          "title": "Semantic Order Reliable",
+          "type": "boolean"
+        },
+        "structurally_valid": {
+          "title": "Structurally Valid",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "structurally_valid",
+        "extraction_complete",
+        "semantic_order_reliable",
+        "citation_ready",
+        "assessment_id",
+        "scope"
+      ],
+      "title": "ScopedQualityAssessment",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/chunk.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block_bboxes": {
+      "additionalProperties": {
+        "items": {
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "title": "Block Bboxes",
+      "type": "object"
+    },
+    "block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Block Ids",
+      "type": "array"
+    },
+    "character_count": {
+      "minimum": 0,
+      "title": "Character Count",
+      "type": "integer"
+    },
+    "chunk_id": {
+      "title": "Chunk Id",
+      "type": "string"
+    },
+    "document_id": {
+      "title": "Document Id",
+      "type": "string"
+    },
+    "ocr_region_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Ocr Region Ids",
+      "type": "array"
+    },
+    "omitted_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Omitted Block Ids",
+      "type": "array"
+    },
+    "page_number": {
+      "minimum": 1,
+      "title": "Page Number",
+      "type": "integer"
+    },
+    "paragraph_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Paragraph Ids",
+      "type": "array"
+    },
+    "pdf_page_label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pdf Page Label"
+    },
+    "printed_page_label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Printed Page Label"
+    },
+    "quality": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ScopedQualityAssessment"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "semantic_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Semantic Block Ids",
+      "type": "array"
+    },
+    "semantic_order_confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Semantic Order Confidence"
+    },
+    "semantic_order_sources": {
+      "items": {
+        "enum": [
+          "docling",
+          "geometric_fallback",
+          "native_single_column",
+          "ocr_region"
+        ],
+        "type": "string"
+      },
+      "title": "Semantic Order Sources",
+      "type": "array"
+    },
+    "source_char_ranges": {
+      "items": {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "type": "object"
+      },
+      "title": "Source Char Ranges",
+      "type": "array"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "chunk_id",
+    "document_id",
+    "page_number",
+    "pdf_page_label",
+    "printed_page_label",
+    "block_ids",
+    "semantic_block_ids",
+    "block_bboxes",
+    "omitted_block_ids",
+    "ocr_region_ids",
+    "semantic_order_sources",
+    "semantic_order_confidence",
+    "paragraph_ids",
+    "text",
+    "character_count",
+    "source_char_ranges",
+    "quality"
+  ],
+  "title": "ChunkRecord",
+  "type": "object"
+}
