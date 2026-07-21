@@ -15,7 +15,7 @@ A reproducible run requires more than repository source. Preserve:
 - Python, platform, PyMuPDF, pypdf, Docling, OCR, and GROBID versions;
 - Docling's requested range, batches, item provenance, reliable/unreliable pages, configuration, cache key, and local model artifacts;
 - GROBID image tag or digest;
-- OCR language packs, executable versions, preprocessing, PSM, and cache key;
+- OCR language packs, executable versions, preprocessing, attempted/selected PSMs, selection evidence, OCR algorithm revision, and cache key;
 - operating system, CPU architecture, and relevant rendering/font environment.
 
 `manifest.json`, `processing_report.json`, `artifact_registry.json`, `extractors/docling/coverage.json`, `qa/qa_report.json`, and `legiverted doctor --json` jointly expose the run state. Platform-specific system packages are not normalized into one portable lockfile.
@@ -45,7 +45,7 @@ Docling and region OCR use local content-addressed caches when enabled. Cache hi
 
 The Docling key includes source identity, Docling version, requested page range/batching, and conversion configuration. Coverage records retain the key/hit and reliable/unreliable page lists; a cached return is still subject to the same full-range provenance checks.
 
-The OCR key includes the source crop/image bytes, engine/version, languages, PSM, and preprocessing configuration. OCR records persist the content key and hit status, not a machine-local cache path. Disabling word boxes changes the persisted representation; changing preprocessing or recognition settings prevents reuse of an incompatible result.
+The OCR key includes the source crop/image bytes, engine/version, languages, configured and retry PSMs, preprocessing configuration, and OCR algorithm revision. OCR records persist the content key and hit status, not a machine-local cache path. Disabling word boxes changes the persisted representation; changing preprocessing or recognition settings prevents reuse of an incompatible result.
 
 Caches improve repeated-run speed but are not evidence and should not be the only archived copy of a result. Removing a cache does not invalidate existing output artifacts.
 

@@ -4,6 +4,27 @@ All notable changes to Legiverted will be documented in this file.
 
 The project follows [Semantic Versioning](https://semver.org/) after the first stable release. While the project is pre-1.0, output-schema changes may still be breaking and will be called out explicitly.
 
+## [0.3.1] - 2026-07-20
+
+### Fixed
+
+- Reading-order QA now distinguishes concrete sequence ambiguity from non-blocking enrichment mapping gaps. Unmatched Docling records remain persisted and measurable, but do not invalidate a high-confidence, monotonic geometric order by themselves.
+- Column diagnostics operate on scholarly body regions rather than treating deferred footnotes, affiliations, captions, or other auxiliary bands as column re-entry.
+- Regional OCR uses deterministic local retry/consensus evidence and conservative vertical-panel segmentation before declaring a text-bearing raster unresolved.
+- Global Docling/native reconciliation handles split and merged text more completely while retaining every unresolved enrichment record for audit; typed notes use text, geometry, and role evidence without inventing anchors.
+- Multi-panel figures can inherit one shared caption only when alignment, proximity, and caption evidence support the grouping; contained legends/colorbars can join a larger host figure, while confidently recognized branding and promotional vectors remain raw assets instead of scholarly figures.
+- PyMuPDF embedded-image captions now require size-aware distance, orientation, and horizontal-overlap evidence, preventing distant title icons from inheriting unrelated figure captions.
+- Unlinked Docling tables can recover a page-local caption from conservative geometry while narrative references and Figure captions are rejected; a structured table with no reliable caption now emits `TABLE_CAPTION_ASSOCIATION_RISK`.
+
+### Changed
+
+- Package version is `0.3.1`; output schema remains `3.0` and requires no schema migration from 0.3.0.
+- Citation readiness remains conservative: only resolved OCR, demonstrably safe semantic order, valid provenance, and resolved scholarly visual/table associations can pass the strict profile.
+
+### Security and privacy
+
+- No LLM, generative API, hosted inference service, cloud OCR, API key, or optional cloud-processing path was added.
+
 ## [0.3.0] - 2026-07-20
 
 ### Added
@@ -107,3 +128,4 @@ The project follows [Semantic Versioning](https://semver.org/) after the first s
 [0.1.0]: https://github.com/changazo/legiverted/releases/tag/v0.1.0
 [0.2.0]: https://github.com/changazo/legiverted/releases/tag/v0.2.0
 [0.3.0]: https://github.com/changazo/legiverted/releases/tag/v0.3.0
+[0.3.1]: https://github.com/changazo/legiverted/releases/tag/v0.3.1

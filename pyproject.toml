@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "legiverted"
-version = "0.3.0"
+version = "0.3.1"
 description = "Deterministic, page-grounded processing of research PDFs for humans and AI agents."
 readme = "README.md"
 requires-python = ">=3.11"

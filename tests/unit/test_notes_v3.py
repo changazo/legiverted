@@ -17,6 +17,8 @@ from legiverted.reconcile.notes import classify_note_text, reconcile_notes
         ("Corresponding author: person@example.test", None, "author", "correspondence"),
         ("These authors contributed equally", None, "author", "equal_contribution"),
         ("Present address", None, "author-note", "author_note"),
+        ("Current address: Synthetic Institute", None, "", "author_note"),
+        ("Contact: person@example.test", None, "", "correspondence"),
         ("Additional methodological detail", None, "endnote", "endnote"),
         ("1. Supporting derivation", "footnote", "", "scholarly_footnote"),
         ("Unclassified marginal note", None, "", "unknown"),
@@ -146,3 +148,112 @@ def test_reconcile_notes_anchors_native_evidence_and_retains_unresolved_grobid_n
     assert reconciled["note-2"].source == "grobid"
     assert reconciled["note-2"].bbox == BoundingBox(x0=80, y0=120, x1=300, y1=145)
     assert reconciled["note-2"].unresolved_reason == "no_native_note_anchor_above_threshold"
+
+
+def test_reconcile_notes_anchors_multiple_fragments_to_one_combined_evidence_block() -> None:
+    combined = _semantic_note(
+        "P0001-S0001",
+        page_number=1,
+        role="affiliation",
+        text=(
+            "1 Synthetic Research Center, Test City. "
+            "2 Deterministic Systems Institute, Example Town."
+        ),
+        y0=600,
+    )
+    first_bbox = [80, 602, 270, 612]
+    second_bbox = [280, 614, 510, 624]
+    raw: list[dict[str, Any]] = [
+        {
+            "grobid_element_id": "aff-1",
+            "text": ("1 Synthetic Research Center , Test City Synthetic Research Center Test City"),
+            "type": "affiliation",
+            "page_number": 1,
+            "bbox": first_bbox,
+        },
+        {
+            "grobid_element_id": "aff-2",
+            "text": (
+                "2 Deterministic Systems Institute , Example Town "
+                "Deterministic Systems Institute Example Town"
+            ),
+            "type": "affiliation",
+            "page_number": 1,
+            "bbox": second_bbox,
+        },
+    ]
+
+    notes = reconcile_notes(raw, [combined])
+
+    assert len(notes) == 2
+    assert all(note.source == "reconciled" for note in notes)
+    assert {note.anchor_semantic_block_id for note in notes} == {combined.semantic_block_id}
+    assert {tuple(note.bbox.as_list()) for note in notes if note.bbox} == {
+        tuple(first_bbox),
+        tuple(second_bbox),
+    }
+    assert {note.marker for note in notes} == {"1", "2"}
+    assert all(note.evidence_block_ids == combined.evidence_block_ids for note in notes)
+
+
+def test_reconcile_notes_uses_exact_geometry_to_anchor_a_misclassified_native_block() -> None:
+    block = _semantic_note(
+        "P0004-S0008",
+        page_number=4,
+        role="body",
+        text="3 Supporting deterministic implementation detail.",
+        y0=700,
+    )
+    raw = [
+        {
+            "grobid_element_id": "note-3",
+            "text": "Supporting deterministic implementation detail.",
+            "type": "footnote",
+            "place": "bottom",
+            "marker": "3",
+            "page_number": 4,
+            "bbox": [72, 700, 400, 715],
+        }
+    ]
+
+    notes = reconcile_notes(raw, [block])
+
+    assert len(notes) == 1
+    assert notes[0].source == "reconciled"
+    assert notes[0].note_class == "scholarly_footnote"
+    assert notes[0].anchor_semantic_block_id == block.semantic_block_id
+    assert notes[0].bbox == BoundingBox(x0=72, y0=700, x1=400, y1=715)
+
+
+def test_reconcile_notes_coalesces_duplicate_grobid_records_but_keeps_all_ids() -> None:
+    raw: list[dict[str, Any]] = [
+        {"grobid_element_id": "note-a", "text": "Long Papers)", "type": "note"},
+        {"grobid_element_id": "note-b", "text": "long papers", "type": "note"},
+    ]
+
+    notes = reconcile_notes(raw, [])
+
+    assert len(notes) == 1
+    assert notes[0].source == "grobid"
+    assert notes[0].grobid_element_ids == ["note-a", "note-b"]
+    assert notes[0].unresolved_reason == "no_native_note_anchor_above_threshold"
+
+
+def test_short_unlocated_note_is_not_associated_by_text_alone() -> None:
+    affiliation = _semantic_note(
+        "P0001-S0001",
+        page_number=1,
+        role="affiliation",
+        text="Synthetic Research Center",
+        y0=100,
+    )
+
+    notes = reconcile_notes(
+        [{"grobid_element_id": "note-short", "text": "Research Center", "type": "note"}],
+        [affiliation],
+    )
+
+    unresolved = next(note for note in notes if note.grobid_element_ids)
+    assert unresolved.source == "grobid"
+    assert unresolved.anchor_semantic_block_id is None
+    assert unresolved.unresolved_reason == "no_native_note_anchor_above_threshold"

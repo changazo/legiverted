@@ -75,19 +75,82 @@ def _text_block_from_dict(page_number: int, block_index: int, raw: dict[str, Any
     )
 
 
-def _infer_caption(page_blocks: list[TextBlock], bboxes: list[list[float]]) -> str | None:
+def _horizontal_overlap_ratio(left: list[float], right: BoundingBox) -> float:
+    overlap = max(0.0, min(left[2], right.x1) - max(left[0], right.x0))
+    denominator = min(left[2] - left[0], right.x1 - right.x0)
+    return overlap / denominator if denominator > 0 else 0.0
+
+
+def _caption_geometry_score(
+    block: TextBlock,
+    image_bbox: list[float],
+    *,
+    page_width: float,
+    page_height: float,
+) -> float | None:
+    image_width = image_bbox[2] - image_bbox[0]
+    image_height = image_bbox[3] - image_bbox[1]
+    if image_width <= 0 or image_height <= 0:
+        return None
+    horizontal_overlap = _horizontal_overlap_ratio(image_bbox, block.bbox)
+    minimum_overlap = 0.55 if image_width < page_width * 0.12 else 0.25
+    if horizontal_overlap < minimum_overlap:
+        return None
+
+    below_gap = block.bbox.y0 - image_bbox[3]
+    above_gap = image_bbox[1] - block.bbox.y1
+    max_below_gap = max(20.0, min(page_height * 0.105, image_height * 0.45 + 24.0))
+    max_above_gap = max(16.0, min(page_height * 0.055, image_height * 0.25 + 16.0))
+    if 0.0 <= below_gap <= max_below_gap:
+        normalized_gap = below_gap / max_below_gap
+        orientation_penalty = 0.0
+    elif 0.0 <= above_gap <= max_above_gap:
+        normalized_gap = above_gap / max_above_gap
+        orientation_penalty = 0.22
+    else:
+        embedded_overlap = -min(8.0, max(block.bbox.y1 - block.bbox.y0, 1.0) * 0.5)
+        caption_in_lower_edge = (
+            embedded_overlap <= below_gap < 0.0
+            and block.bbox.y0 >= image_bbox[1] + image_height * 0.62
+        )
+        if not caption_in_lower_edge:
+            return None
+        normalized_gap = 0.0
+        orientation_penalty = 0.05
+    return normalized_gap + orientation_penalty - horizontal_overlap * 0.25
+
+
+def _infer_caption(
+    page_blocks: list[TextBlock],
+    bboxes: list[list[float]],
+    *,
+    page_width: float,
+    page_height: float,
+) -> str | None:
     if not bboxes:
         return None
-    lowest = max(box[3] for box in bboxes)
-    candidates: list[tuple[float, str]] = []
+    candidates: list[tuple[float, int, str]] = []
     for block in page_blocks:
         text = " ".join(block.text.split())
         if not text:
             continue
         if text.lower().startswith(("figure ", "fig. ", "fig ", "table ")):
-            distance = abs(block.bbox.y0 - lowest)
-            candidates.append((distance, text))
-    return min(candidates, default=(0.0, ""))[1] or None
+            scores = [
+                score
+                for image_bbox in bboxes
+                if (
+                    score := _caption_geometry_score(
+                        block,
+                        image_bbox,
+                        page_width=page_width,
+                        page_height=page_height,
+                    )
+                )
+                is not None
+            ]
+            if scores:
+                candidates.append((min(scores), block.block_index, text))
+    return min(candidates, default=(0.0, 0, ""))[2] or None
 
 
 def _extract_embedded_images(
@@ -142,7 +205,12 @@ def _extract_embedded_images(
         record.page_numbers = sorted(page_map)
         record.bboxes_by_page = {str(page): boxes for page, boxes in sorted(page_map.items())}
         captions = [
-            _infer_caption(page_blocks[page - 1], boxes)
+            _infer_caption(
+                page_blocks[page - 1],
+                boxes,
+                page_width=float(document[page - 1].rect.width),
+                page_height=float(document[page - 1].rect.height),
+            )
             for page, boxes in page_map.items()
             if 0 < page <= len(page_blocks)
         ]

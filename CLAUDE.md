@@ -9,8 +9,9 @@ Read and follow [AGENTS.md](AGENTS.md). In particular:
 - search semantic page-safe chunks, but verify quotations in the native exact corpus, page render, or original PDF;
 - inspect Docling requested/seen and reliable/unreliable pages, semantic mappings, order diagnostics, OCR risks, and document/page/chunk quality;
 - remember that `ok` mirrors document `citation_ready`; exit code 0 can still describe degraded, non-certified artifacts;
+- keep `LIKELY_PAGE_FURNITURE` as raw vector evidence, verify every asset in a `spatial_multipanel_group`, and treat `TABLE_CAPTION_ASSOCIATION_RISK` as citation-blocking rather than as missing cell structure;
 - keep repeated furniture in evidence while excluding it from semantic chunks by default;
-- keep local region OCR separate from native text and preserve preprocessing, cache, confidence, and word-box provenance;
+- keep local region OCR separate from native text and preserve attempts, selection/outcome, residual risk, preprocessing, cache, confidence, and word-box provenance;
 - distinguish embedded/raw assets, vector-visual regions, canonical scholarly figures, and structured tables;
 - treat cross-page paragraph assemblies as comprehension aids and cite their page-safe evidence segments;
 - use typed `structured/notes.jsonl`; treat `footnotes.jsonl` as a compatibility subset;

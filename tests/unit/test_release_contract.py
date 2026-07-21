@@ -23,11 +23,19 @@ def test_release_version_is_consistent_across_machine_readable_metadata() -> Non
     project = _pyproject()["project"]
     assert isinstance(project, dict)
     version = project["version"]
-    assert version == "0.3.0"
+    assert version == "0.3.1"
     assert _locked_versions()["legiverted"] == version
 
     citation = yaml.safe_load((ROOT / "CITATION.cff").read_text(encoding="utf-8"))
     assert citation["version"] == version
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    release_heading = re.search(
+        rf"^## \[{re.escape(str(version))}\] - (?P<date>\d{{4}}-\d{{2}}-\d{{2}})$",
+        changelog,
+        re.MULTILINE,
+    )
+    assert release_heading is not None
+    assert str(citation["date-released"]) == release_heading.group("date")
     init_source = (ROOT / "src" / "legiverted" / "__init__.py").read_text(encoding="utf-8")
     assert re.search(rf'__version__\s*=\s*"{re.escape(str(version))}"', init_source)
 

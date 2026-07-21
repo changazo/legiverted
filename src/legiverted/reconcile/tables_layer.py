@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +16,13 @@ from legiverted.export.tables import (
 from legiverted.models import BoundingBox, CanonicalTableRecord, OCRRegionRecord, PageRecord
 from legiverted.utils import relative_posix
 
-_FIGURE_CAPTION_RE = re.compile(r"^\s*(?:fig(?:ure)?)[\s.:]*\d+", re.IGNORECASE)
+_FIGURE_CAPTION_RE = re.compile(r"^\s*(?:fig(?:ure)?)[\s.:]*\d+\b", re.IGNORECASE)
+_TABLE_CAPTION_RE = re.compile(r"^\s*table[\s.:]*\d+\b", re.IGNORECASE)
+_NARRATIVE_TABLE_REFERENCE_RE = re.compile(
+    r"^\s*table[\s.:]*\d+\s+(?:shows?|reports?|presents?|lists?|summari[sz]es?|"
+    r"contains?|gives?|provides?|compares?|illustrates?)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -37,6 +43,7 @@ def _reference(value: Any) -> str | None:
 def _caption_for_table(
     raw_table: Mapping[str, Any],
     document: Mapping[str, Any],
+    page_number: int,
     page_height: float,
 ) -> tuple[str | None, str | None, tuple[float, float, float, float] | None]:
     texts = document.get("texts", [])
@@ -61,6 +68,12 @@ def _caption_for_table(
         prov = item.get("prov", [])
         bbox = None
         if isinstance(prov, Sequence) and prov and isinstance(prov[0], Mapping):
+            provenance_page = prov[0].get("page_no")
+            try:
+                if provenance_page is not None and int(provenance_page) != page_number:
+                    continue
+            except (TypeError, ValueError):
+                continue
             bbox = _top_left_bbox(prov[0], page_height)
         return text or None, reference, bbox
     return None, None, None
@@ -106,6 +119,99 @@ def _intersection_ratio(left: tuple[float, float, float, float], right: Bounding
     intersection = width * height
     denominator = max(1.0, (left[2] - left[0]) * (left[3] - left[1]))
     return intersection / denominator
+
+
+def _horizontal_overlap(
+    left: tuple[float, float, float, float],
+    right: tuple[float, float, float, float],
+) -> float:
+    overlap = max(0.0, min(left[2], right[2]) - max(left[0], right[0]))
+    denominator = min(left[2] - left[0], right[2] - right[0])
+    return overlap / denominator if denominator > 0 else 0.0
+
+
+def _spatial_caption_for_table(
+    *,
+    document: Mapping[str, Any],
+    page_number: int,
+    page_height: float,
+    table_bbox: tuple[float, float, float, float],
+) -> tuple[str, str, tuple[float, float, float, float], str] | None:
+    """Resolve an unlinked nearby table/figure caption deterministically.
+
+    Table captions are accepted immediately above (preferred) or below the
+    region.  A nearby Figure caption is returned as a stronger signal that a
+    Docling ``table`` is actually diagram content and must not become a
+    canonical scholarly table.
+    """
+
+    texts = document.get("texts", [])
+    if not isinstance(texts, Sequence) or isinstance(texts, (str, bytes)):
+        return None
+    candidates: list[tuple[float, str, str, tuple[float, float, float, float], str]] = []
+    max_table_gap = max(30.0, page_height * 0.075)
+    max_figure_gap = max(42.0, page_height * 0.12)
+    for index, raw_text in enumerate(texts):
+        if not isinstance(raw_text, Mapping):
+            continue
+        text = str(raw_text.get("text") or raw_text.get("orig") or "").strip()
+        kind = (
+            "figure"
+            if _FIGURE_CAPTION_RE.match(text)
+            else "table"
+            if _TABLE_CAPTION_RE.match(text) and not _NARRATIVE_TABLE_REFERENCE_RE.match(text)
+            else None
+        )
+        if kind is None:
+            continue
+        provenance_values = raw_text.get("prov", [])
+        if (
+            not isinstance(provenance_values, Sequence)
+            or not provenance_values
+            or not isinstance(provenance_values[0], Mapping)
+        ):
+            continue
+        provenance = provenance_values[0]
+        provenance_page = provenance.get("page_no")
+        if provenance_page is None:
+            continue
+        try:
+            if int(provenance_page) != page_number:
+                continue
+        except (TypeError, ValueError):
+            continue
+        caption_bbox = _top_left_bbox(provenance, page_height)
+        if caption_bbox is None:
+            continue
+        overlap = _horizontal_overlap(table_bbox, caption_bbox)
+        if overlap < 0.25:
+            continue
+        above_gap = table_bbox[1] - caption_bbox[3]
+        below_gap = caption_bbox[1] - table_bbox[3]
+        if kind == "table":
+            if 0.0 <= above_gap <= max_table_gap:
+                gap = above_gap
+                orientation_bonus = 0.10
+            elif 0.0 <= below_gap <= max_table_gap:
+                gap = below_gap
+                orientation_bonus = 0.0
+            else:
+                continue
+            max_gap = max_table_gap
+        else:
+            if not (-8.0 <= below_gap <= max_figure_gap):
+                continue
+            gap = max(0.0, below_gap)
+            orientation_bonus = 0.10
+            max_gap = max_figure_gap
+        score = 0.52 + 0.25 * overlap + 0.13 * (1.0 - gap / max_gap) + orientation_bonus
+        reference = str(raw_text.get("self_ref") or f"#/texts/{index}")
+        candidates.append((score, reference, text, caption_bbox, kind))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    _score, reference, text, caption_bbox, kind = candidates[0]
+    return text, reference, caption_bbox, kind
 
 
 def _ocr_fallback_table(
@@ -212,8 +318,20 @@ def build_table_layer(
         caption, caption_id, caption_bbox = _caption_for_table(
             raw,
             document,
+            page_number,
             page_height,
         )
+        caption_resolution = "docling_explicit" if caption else None
+        if caption is None:
+            spatial_caption = _spatial_caption_for_table(
+                document=document,
+                page_number=page_number,
+                page_height=page_height,
+                table_bbox=bbox,
+            )
+            if spatial_caption is not None:
+                caption, caption_id, caption_bbox, spatial_kind = spatial_caption
+                caption_resolution = f"spatial_{spatial_kind}_caption"
         # Docling occasionally labels a text-heavy scholarly figure as a table.
         # A resolved Figure N caption is stronger evidence than that local label;
         # retain the raw extractor record but do not invent a canonical table.
@@ -224,6 +342,7 @@ def build_table_layer(
             "self_ref": self_ref,
             "page_number": page_number,
             "bbox": list(bbox),
+            "caption_resolution": caption_resolution,
         }
         resolved_table: CanonicalTable | None
         try:
@@ -236,7 +355,7 @@ def build_table_layer(
                 caption_id=caption_id,
                 caption_bbox=caption_bbox,
                 source_provenance=(source_provenance,),
-                confidence=0.9,
+                confidence=0.9 if caption_resolution != "spatial_table_caption" else 0.86,
                 crop=crop,
             )
         except ValueError as exc:
@@ -267,6 +386,14 @@ def build_table_layer(
                 )
                 continue
         table = resolved_table
+        if table.caption is None:
+            table = replace(
+                table,
+                confidence=min(table.confidence, 0.72),
+                structural_warnings=tuple(
+                    dict.fromkeys((*table.structural_warnings, "TABLE_CAPTION_ASSOCIATION_RISK"))
+                ),
+            )
         export_paths = export_table_bundle(table, output_dir)
         row = table.as_dict()
         row["exports"] = {
