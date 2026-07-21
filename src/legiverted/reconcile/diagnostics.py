@@ -12,6 +12,24 @@ from legiverted.models import (
     SemanticMappingRecord,
 )
 
+_AUXILIARY_TRANSITION_ROLES = frozenset(
+    {
+        "author",
+        "byline",
+        "affiliation",
+        "caption",
+        "table_text",
+        "figure_text",
+        "footnote",
+        "header",
+        "footer",
+        "page_number",
+        "sidebar",
+        "stamp",
+        "advertisement",
+    }
+)
+
 
 def _column_side(
     record: SemanticBlockRecord,
@@ -54,6 +72,15 @@ def _region_sequences(
         current: list[tuple[SemanticBlockRecord, str]] = []
         for block in ordered:
             if not evidence_ids.intersection(block.evidence_block_ids):
+                continue
+            # Auxiliary material is commonly deferred independently from body
+            # columns.  Treat it as a local sequence boundary so a footnote or
+            # caption after the right column cannot manufacture a body-column
+            # re-entry warning.
+            if block.role in _AUXILIARY_TRANSITION_ROLES:
+                if current:
+                    sequences.append((region_id, current))
+                    current = []
                 continue
             side = _column_side(block, page, split_x=split_x)
             if side in {None, "full_width"}:
@@ -117,10 +144,37 @@ def build_order_diagnostics(
             isinstance(report_metrics, Mapping)
             and report_metrics.get("column_interleaving_risk", False)
         )
+        report_reliable = bool(
+            isinstance(report_metrics, Mapping)
+            and report_metrics.get("semantic_order_reliable", False)
+        )
+        try:
+            low_confidence_block_count = int(
+                report_metrics.get("low_confidence_block_count", 0)
+                if isinstance(report_metrics, Mapping)
+                else 0
+            )
+        except (TypeError, ValueError):
+            low_confidence_block_count = 0
         page_mappings = mappings_by_page.get(page.page_number, [])
         unresolved = [mapping for mapping in page_mappings if mapping.status != "matched"]
+        retrieval_evidence_ids = {
+            evidence_id
+            for block in blocks_by_page.get(page.page_number, [])
+            for evidence_id in block.evidence_block_ids
+        }
+        unresolved_native_retrieval = [
+            mapping
+            for mapping in unresolved
+            if mapping.relation == "unresolved_native"
+            and retrieval_evidence_ids.intersection(mapping.evidence_block_ids)
+        ]
         unresolved_for_order = sorted(
-            unresolved if detected_columns > 1 else [],
+            (
+                unresolved_native_retrieval
+                if detected_columns > 1 and (report_risk or not report_reliable)
+                else []
+            ),
             key=lambda item: item.mapping_id,
         )
         if unresolved_for_order:
@@ -136,24 +190,33 @@ def build_order_diagnostics(
                         / len(unresolved_for_order)
                     ),
                     reason=(
-                        f"{len(unresolved_for_order)} Docling/native relationships remain "
-                        f"unresolved on a multi-column page ({', '.join(reasons) or 'no reason'})."
+                        f"{len(unresolved_for_order)} retrieval evidence block(s) remain "
+                        "unresolved while the multi-column order is ambiguous "
+                        f"({', '.join(reasons) or 'no reason'})."
                     ),
                 )
             )
 
         page_confidence = page.semantic_order_confidence or 0.0
-        if page_confidence < minimum_page_confidence:
+        if page_confidence < minimum_page_confidence or low_confidence_block_count > 0:
+            if page_confidence < minimum_page_confidence:
+                reason = (
+                    f"Page semantic-order confidence {page_confidence:.3f} is below "
+                    f"the configured threshold {minimum_page_confidence:.3f}."
+                )
+            else:
+                reason = (
+                    f"Page aggregate semantic-order confidence {page_confidence:.3f} meets "
+                    f"the configured threshold {minimum_page_confidence:.3f}, but "
+                    f"{low_confidence_block_count} retrieval block(s) remain below it."
+                )
             diagnostics.append(
                 OrderDiagnosticRecord(
                     diagnostic_id=f"OD-P{page.page_number:04d}-{len(diagnostics) + 1:04d}",
                     page_number=page.page_number,
                     code="LOW_PAGE_ORDER_CONFIDENCE",
                     confidence=page_confidence,
-                    reason=(
-                        f"Page semantic-order confidence {page_confidence:.3f} is below "
-                        f"the configured threshold {minimum_page_confidence:.3f}."
-                    ),
+                    reason=reason,
                 )
             )
 
@@ -161,7 +224,6 @@ def build_order_diagnostics(
             blocks_by_page.get(page.page_number, []),
             key=lambda block: block.semantic_order_index,
         )
-        suspicious_count = 0
         for region_id, column_items in _region_sequences(ordered, page, report_page):
             transitions = [
                 (left, right, left_side, right_side)
@@ -177,7 +239,6 @@ def build_order_diagnostics(
                 suspicious,
                 start=1,
             ):
-                suspicious_count += 1
                 diagnostics.append(
                     OrderDiagnosticRecord(
                         diagnostic_id=(f"OD-P{page.page_number:04d}-{len(diagnostics) + 1:04d}"),
@@ -196,20 +257,6 @@ def build_order_diagnostics(
                         ),
                     )
                 )
-        if report_risk and suspicious_count == 0 and not unresolved:
-            diagnostics.append(
-                OrderDiagnosticRecord(
-                    diagnostic_id=f"OD-P{page.page_number:04d}-{len(diagnostics) + 1:04d}",
-                    page_number=page.page_number,
-                    code="COLUMN_INTERLEAVING_RISK",
-                    confidence=page.semantic_order_confidence or 0.0,
-                    reason=(
-                        "The reconciler reported a conservative multi-column ordering risk "
-                        "even though no single transition explains it conclusively."
-                    ),
-                )
-            )
-
     for index, diagnostic in enumerate(diagnostics, start=1):
         diagnostic.diagnostic_id = f"OD-{index:06d}"
     return diagnostics

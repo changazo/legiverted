@@ -101,7 +101,7 @@ qa:
 
 `mode: auto` applies conservative page-level document OCR diagnostics and region-level raster-text detection. `raster_regions` is required to detect mixed pages whose native captions coexist with text-bearing screenshots. A risk remains explicit when OCR is unavailable, fails, or falls below `raster_min_confidence`.
 
-Preprocessing is deterministic: scale, grayscale/autocontrast, and sharpening settings are recorded. `keep_word_boxes` stores Tesseract word text, confidence, and page-coordinate boxes. `cache_enabled` uses a content key derived from source bytes, engine/version, languages, PSM, and preprocessing. Changing any output-affecting input prevents incompatible cache reuse.
+Preprocessing is deterministic: scale, grayscale/autocontrast, and sharpening settings are recorded. If the configured PSM is weak, an aspect-aware set of local PSM retries is evaluated using confidence, coverage, and text consensus; the configured confidence threshold is never lowered to certify a divergent result. `keep_word_boxes` stores Tesseract word text, confidence, and page-coordinate boxes. `cache_enabled` uses a content key derived from source bytes, engine/version, languages, PSM candidates, preprocessing, and the OCR algorithm revision. Changing any output-affecting input prevents incompatible cache reuse.
 
 OCR output supplements semantics and never overwrites native text. Disabling OCR can be operationally useful, but it does not clear raster-risk QA.
 

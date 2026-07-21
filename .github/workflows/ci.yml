@@ -105,7 +105,7 @@ jobs:
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/wheel-venv/bin/legiverted" version
           "$RUNNER_TEMP/wheel-venv/bin/legiverted" doctor --json |
-            "$RUNNER_TEMP/wheel-venv/bin/python" -c 'import json,sys; value=json.load(sys.stdin); assert value["legiverted_version"] == "0.3.0"'
+            "$RUNNER_TEMP/wheel-venv/bin/python" -c 'import json,sys; value=json.load(sys.stdin); assert value["legiverted_version"] == "0.3.1"'
           "$RUNNER_TEMP/wheel-venv/bin/python" -c 'from importlib.resources import files; root=files("legiverted")/"schemas"; assert (root/"v3").is_dir()'
           "$RUNNER_TEMP/wheel-venv/bin/python" - <<'PY'
           from pathlib import Path

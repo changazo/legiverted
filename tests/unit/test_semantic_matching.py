@@ -128,6 +128,66 @@ def test_alignment_records_explicit_many_to_one_relation() -> None:
     assert mapping.docling_element_ids == ("#/texts/combined",)
 
 
+def test_alignment_reconciles_large_spatial_fragment_group_losslessly() -> None:
+    words = [
+        "deterministic",
+        "vector",
+        "text",
+        "preserves",
+        "exact",
+        "local",
+        "citation",
+        "provenance",
+    ]
+    fragments = [
+        docling(
+            f"#/texts/{index}",
+            index,
+            word,
+            bbox(50 + index * 28, 100, 76 + index * 28, 120),
+        )
+        for index, word in enumerate(words)
+    ]
+    # Exercise the path beyond the ordinary adjacent-window limit of three.
+    native_text = " ".join(words)
+    result = align(
+        [native("P0001-B0001", 0, native_text, bbox(45, 95, 300, 150))],
+        fragments,
+    )
+
+    assert len(result.records) == 1
+    mapping = result.records[0]
+    assert mapping.relationship == "one_to_many"
+    assert len(mapping.docling_element_ids) == len(fragments)
+    assert mapping.scores.text == 1.0
+    assert mapping.reason == "spatial_fragment_group_text_conserved"
+
+
+def test_spatial_fragment_group_rejects_extra_text_inside_same_box() -> None:
+    result = align(
+        [
+            native(
+                "P0001-B0001",
+                0,
+                "Exact native sentence.",
+                bbox(50, 100, 550, 180),
+            )
+        ],
+        [
+            docling("#/texts/anchor", 0, "Exact native sentence.", bbox(50, 100, 550, 140)),
+            docling("#/texts/unrelated", 1, "Unrelated label", bbox(60, 150, 150, 170)),
+        ],
+    )
+
+    matched = result.matched_records
+    assert len(matched) == 1
+    assert matched[0].relationship == "one_to_one"
+    assert matched[0].docling_element_ids == ("#/texts/anchor",)
+    unresolved = [record for record in result.records if record.status == "unresolved"]
+    assert len(unresolved) == 1
+    assert unresolved[0].docling_element_ids == ("#/texts/unrelated",)
+
+
 def test_global_alignment_does_not_reuse_candidate_for_repeated_text() -> None:
     result = align(
         [

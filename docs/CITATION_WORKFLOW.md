@@ -14,7 +14,7 @@ Require the quality state appropriate to the task:
 
 - `structurally_valid`: file, marker, ID, provenance, and page-safety invariants hold;
 - `extraction_complete`: no known missing Docling/raster/table content remains;
-- `semantic_order_reliable`: no unresolved order, mapping, furniture, or caption risk remains;
+- `semantic_order_reliable`: no unresolved order affecting retrieval, furniture, or caption risk remains;
 - `citation_ready`: all preceding conditions are true.
 
 Quality is also available at page and chunk scopes. A document-level warning need not invalidate every page, but a quote must not be certified from a page/chunk whose scoped assessment is not citation ready without explicit manual verification.
@@ -55,7 +55,7 @@ To isolate page issues only:
 legiverted qa /path/to/document-output --page 7 --json
 ```
 
-Inspect unresolved mappings, low-confidence transitions, raster-risk regions, vector-visual overlap, omitted furniture, figure/table associations, and issue remediation before trusting semantic order.
+Inspect unresolved mappings as reconciliation diagnostics, then inspect low-confidence transitions, raster-risk regions, vector-visual overlap, omitted furniture, figure/table associations, and issue remediation before trusting semantic order. A persisted enrichment mapping gap is not by itself proof of unsafe reading order; a concrete order diagnostic or confidence failure is.
 
 ## 4. Follow provenance back to evidence
 

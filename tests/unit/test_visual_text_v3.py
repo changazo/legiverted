@@ -113,3 +113,63 @@ def test_heatmap_labels_remain_evidence_but_are_excluded_from_semantic_chunks() 
     assert len(chunks) == 1
     assert "Feature_A" not in chunks[0].text
     assert chunks[0].semantic_block_ids == ["P0001-S0003", "P0001-S0004"]
+
+
+def test_canonical_table_caption_is_not_reclassified_when_crop_contains_it() -> None:
+    table_bbox = BoundingBox(x0=70, y0=100, x1=530, y1=330)
+    caption_bbox = BoundingBox(x0=75, y0=105, x1=525, y1=130)
+    cells_bbox = BoundingBox(x0=80, y0=145, x1=520, y1=310)
+    evidence = [
+        TextBlock(
+            block_id="P0001-B0001",
+            page_number=1,
+            block_index=1,
+            bbox=caption_bbox,
+            text="Table 2. Synthetic measurements.",
+        ),
+        TextBlock(
+            block_id="P0001-B0002",
+            page_number=1,
+            block_index=2,
+            bbox=cells_bbox,
+            text="System Score Alpha 0.75",
+        ),
+    ]
+    page = PageRecord(
+        page_index=0,
+        page_number=1,
+        width=600,
+        height=800,
+        raw_text="\n".join(block.text for block in evidence),
+        normalized_text="\n".join(block.text for block in evidence),
+        character_count=sum(len(block.text) for block in evidence),
+        blocks=evidence,
+    )
+    semantic = [
+        _semantic("P0001-S0001", "P0001-B0001", evidence[0].text, "caption", caption_bbox, 0),
+        _semantic("P0001-S0002", "P0001-B0002", evidence[1].text, "body", cells_bbox, 1),
+    ]
+
+    counts = apply_canonical_visual_roles(
+        [page],
+        semantic,
+        [],
+        [
+            {
+                "canonical_table_id": "TABLE-P0001-001",
+                "page_number": 1,
+                "bbox": table_bbox.as_list(),
+                "caption": "Table 2. Synthetic measurements.",
+                "caption_id": "#/texts/9",
+            }
+        ],
+        include_figure_text_in_chunks=False,
+    )
+
+    assert counts == {"figure_text_blocks": 0, "table_text_blocks": 1}
+    assert semantic[0].role == "caption"
+    assert semantic[0].excluded_from_chunks is False
+    assert semantic[1].role == "table_text"
+    assert semantic[1].excluded_from_chunks is True
+    assert "Synthetic measurements" in page.semantic_text
+    assert "Alpha" not in page.semantic_text

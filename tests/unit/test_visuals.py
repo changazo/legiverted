@@ -141,3 +141,165 @@ def test_nearby_logo_cannot_inherit_figure_caption() -> None:
         and issue["related_ids"] == ["PUBLISHER-LOGO"]
         for issue in result.issues
     )
+
+
+def test_vertically_aligned_subfigures_share_explicit_common_caption() -> None:
+    assets = [
+        {
+            "asset_id": "UPPER-DOCLING",
+            "source": "docling_provenance_crop",
+            "page_number": 2,
+            "bbox": [70, 90, 540, 220],
+        },
+        {
+            "asset_id": "UPPER-VECTOR",
+            "source": "pymupdf_vector_drawings",
+            "page_number": 2,
+            "bbox": [66, 86, 544, 224],
+        },
+        {
+            "asset_id": "LOWER-DOCLING",
+            "source": "docling_provenance_crop",
+            "page_number": 2,
+            "bbox": [85, 245, 525, 390],
+        },
+        {
+            "asset_id": "LOWER-VECTOR",
+            "source": "pymupdf_vector_drawings",
+            "page_number": 2,
+            "bbox": [80, 240, 530, 395],
+        },
+    ]
+    caption = {
+        "caption_id": "P0002-CAP-3",
+        "page_number": 2,
+        "text": "Figure 3. Synthetic workflow (Fig. 3a) and evaluation (Fig. 3b).",
+        "bbox": [60, 425, 550, 450],
+    }
+
+    result = canonicalize_figures(
+        assets,
+        [caption],
+        page_sizes={1: (612, 792), 2: (612, 792)},
+    )
+
+    assert result.canonical_figure_count == 1
+    figure = result.canonical_figures[0]
+    assert figure["asset_ids"] == [
+        "LOWER-DOCLING",
+        "LOWER-VECTOR",
+        "UPPER-DOCLING",
+        "UPPER-VECTOR",
+    ]
+    assert len(figure["assets"]) == 4
+    assert figure["source_extractors"] == [
+        "docling_provenance_crop",
+        "pymupdf_vector_drawings",
+    ]
+    assert figure["panel_count"] == 2
+    assert figure["is_multi_panel"] is True
+    assert figure["caption_id"] == "P0002-CAP-3"
+    assert figure["caption_association_method"] == "spatial_multipanel_group"
+    assert not any(issue["code"] == "FIGURE_CAPTION_ASSOCIATION_RISK" for issue in result.issues)
+
+
+def test_edge_furniture_remains_unassigned_raw_visual_evidence() -> None:
+    assets = [
+        {
+            "asset_id": "EDITORIAL-BANNER",
+            "source": "pymupdf_vector_drawings",
+            "page_number": 1,
+            "bbox": [50, 45, 560, 115],
+            "risk_flags": ["LIKELY_PAGE_FURNITURE", "PAGE_EDGE_PROXIMITY"],
+            "drawing_count": 20,
+            "primitive_count": 300,
+            "text_line_overlap_count": 4,
+        },
+        {
+            "asset_id": "PROMOTIONAL-BOX",
+            "source": "pymupdf_vector_drawings",
+            "page_number": 4,
+            "bbox": [250, 560, 500, 750],
+            "risk_flags": ["PAGE_EDGE_PROXIMITY"],
+            "drawing_count": 20,
+            "primitive_count": 1000,
+            "text_line_overlap_count": 0,
+        },
+    ]
+
+    result = canonicalize_figures(
+        assets,
+        page_sizes={page: (612, 792) for page in range(1, 5)},
+    )
+
+    assert result.raw_visual_asset_count == 2
+    assert result.canonical_figure_count == 0
+    assert result.unassigned_asset_ids == ("EDITORIAL-BANNER", "PROMOTIONAL-BOX")
+    assert result.issues == ()
+
+
+def test_spatial_caption_overrides_page_edge_furniture_prior() -> None:
+    asset = {
+        "asset_id": "TOP-FIGURE",
+        "source": "pymupdf_vector_drawings",
+        "page_number": 1,
+        "bbox": [60, 45, 550, 125],
+        "risk_flags": ["LIKELY_PAGE_FURNITURE", "PAGE_EDGE_PROXIMITY"],
+    }
+
+    result = canonicalize_figures(
+        [asset],
+        [_caption(1, [60, 130, 550, 155])],
+        page_sizes={1: (612, 792)},
+    )
+
+    assert result.canonical_figure_count == 1
+    assert result.canonical_figures[0]["asset_ids"] == ["TOP-FIGURE"]
+
+
+def test_contained_colorbar_joins_figure_but_external_logo_stays_unassigned() -> None:
+    caption = _caption(5, [80, 340, 500, 370])
+    assets = [
+        {
+            "asset_id": "MAIN-FIGURE",
+            "source": "docling_provenance_crop",
+            "page_number": 1,
+            "bbox": [80, 100, 500, 330],
+        },
+        {
+            "asset_id": "INTERNAL-COLORBAR",
+            "source": "pymupdf_embedded_image",
+            "page_number": 1,
+            "bbox": [140, 290, 420, 298],
+            "width": 1200,
+            "height": 34,
+            "inferred_caption": caption["text"],
+        },
+        {
+            "asset_id": "EXTERNAL-LOGO",
+            "source": "pymupdf_embedded_image",
+            "page_number": 1,
+            "bbox": [45, 300, 67, 322],
+            "path": "figures/publisher-logo.png",
+            "inferred_caption": caption["text"],
+        },
+    ]
+
+    result = canonicalize_figures(
+        assets,
+        [caption],
+        page_sizes={1: (612, 792)},
+    )
+
+    assert result.canonical_figure_count == 1
+    figure = result.canonical_figures[0]
+    assert figure["asset_ids"] == ["INTERNAL-COLORBAR", "MAIN-FIGURE"]
+    assert figure["panel_count"] == 1
+    assert figure["is_multi_panel"] is False
+    assert figure["caption_association_method"] == "spatial_with_contained_accessory"
+    assert figure["source_extractors"] == [
+        "docling_provenance_crop",
+        "pymupdf_embedded_image",
+    ]
+    assert "EXTERNAL-LOGO" in result.unassigned_asset_ids
+    assert [issue["related_ids"] for issue in result.issues] == [["EXTERNAL-LOGO"]]
