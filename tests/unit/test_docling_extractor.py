@@ -50,7 +50,9 @@ def _fake_docling_components(
     class FakeDocument:
         def __init__(self, represented_pages: list[int]) -> None:
             self.represented_pages = represented_pages
-            self.pages = {page_number: {"page_no": page_number} for page_number in represented_pages}
+            self.pages = {
+                page_number: {"page_no": page_number} for page_number in represented_pages
+            }
 
         @classmethod
         def concatenate(cls, documents: list[FakeDocument]) -> FakeDocument:
@@ -77,7 +79,7 @@ def _fake_docling_components(
                         "prov": [{"page_no": page_number}],
                     }
                     for page_number in self.represented_pages
-                ]
+                ],
             }
 
         def export_to_markdown(self) -> str:
@@ -88,7 +90,9 @@ def _fake_docling_components(
             self.format_options = format_options
 
         def convert(self, source: Path, **kwargs: Any) -> Any:
-            calls.append({"source": source, "kwargs": kwargs, "format_options": self.format_options})
+            calls.append(
+                {"source": source, "kwargs": kwargs, "format_options": self.format_options}
+            )
             start, end = kwargs["page_range"]
             represented_pages = [
                 page_number for page_number in pages_seen if start <= page_number <= end
@@ -226,7 +230,9 @@ def test_batched_merge_does_not_renumber_pages_after_a_missing_page(
     assert result.coverage["pages_seen"] == represented_pages
     assert result.coverage["missing_pages"] == [6]
     persisted_document = orjson.loads((tmp_path / "extractor" / "document.json").read_bytes())
-    assert sorted(int(page_number) for page_number in persisted_document["pages"]) == represented_pages
+    assert (
+        sorted(int(page_number) for page_number in persisted_document["pages"]) == represented_pages
+    )
 
 
 def test_required_docling_rejects_partial_status_even_with_full_page_provenance(

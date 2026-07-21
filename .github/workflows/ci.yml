@@ -11,6 +11,7 @@ jobs:
   core:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
@@ -19,8 +20,109 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
-      - run: uv sync --group dev
-      - run: uv run ruff check .
-      - run: uv run mypy src/legiverted
-      - run: uv run pytest
+      - run: uv lock --check
+      - run: uv sync --locked --group dev
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked mypy --strict src/legiverted
+      - run: uv run --locked pytest
+      - run: uv run --locked python scripts/export_schemas.py --check
+      - run: uv run --locked python -m compileall -q src tests scripts
+
+  optional-stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: sudo apt-get update
+      - run: sudo apt-get install -y --no-install-recommends ghostscript qpdf tesseract-ocr tesseract-ocr-eng
+      - run: uv sync --locked --extra full --group dev
+      - name: Test real local Docling and OCR paths
+        env:
+          PYTHONWARNINGS: error::DeprecationWarning
+        run: >-
+          uv run --locked pytest
+          tests/integration/test_docling_page_coverage.py
+          tests/unit/test_docling_extractor.py
+          tests/unit/test_ocr_regions.py
+
+  os-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: >-
+          uv run --locked pytest
+          tests/integration/test_cli.py
+          tests/unit/test_cli_output.py
+          tests/unit/test_diagnostics_cli.py
+          tests/unit/test_shell_wrapper.py
+
+  docker-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build deterministic core image
+        run: docker build --build-arg INSTALL_DOCLING=false -t legiverted-ci .
+      - run: docker run --rm legiverted-ci version
+      - name: Ensure private and workspace-only inputs are absent
+        run: >-
+          docker run --rm --entrypoint sh legiverted-ci -c
+          'test ! -e /app/.git &&
+          test ! -e /app/algunos_archivos &&
+          test ! -e /app/legiverted-output &&
+          find /app -type f -name "*.pdf" -print -quit |
+          awk "END { exit NR != 0 }"'
+
+  package:
+    needs: [core, optional-stack, os-smoke, docker-core]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv lock --check
+      - run: uv sync --locked --group dev
       - run: uv build
+      - run: uv run --locked python scripts/check_release_artifacts.py dist
+      - name: Install wheel and smoke test outside the repository
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/wheel-venv"
+          uv pip install --python "$RUNNER_TEMP/wheel-venv/bin/python" dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/wheel-venv/bin/legiverted" version
+          "$RUNNER_TEMP/wheel-venv/bin/legiverted" doctor --json |
+            "$RUNNER_TEMP/wheel-venv/bin/python" -c 'import json,sys; value=json.load(sys.stdin); assert value["legiverted_version"] == "0.3.0"'
+          "$RUNNER_TEMP/wheel-venv/bin/python" -c 'from importlib.resources import files; root=files("legiverted")/"schemas"; assert (root/"v3").is_dir()'
+          "$RUNNER_TEMP/wheel-venv/bin/python" - <<'PY'
+          from pathlib import Path
+          import pymupdf
+
+          path = Path("wheel-smoke.pdf")
+          document = pymupdf.open()
+          page = document.new_page(width=612, height=792)
+          page.insert_text((72, 100), "Synthetic installed-wheel smoke fixture")
+          document.save(path)
+          document.close()
+          PY
+          "$RUNNER_TEMP/wheel-venv/bin/legiverted" process wheel-smoke.pdf --output-root wheel-output-relative --profile fast --json |
+            "$RUNNER_TEMP/wheel-venv/bin/python" -c 'import json,sys; value=json.load(sys.stdin); assert value["exit_code"] == 0 and value["page_count"] == 1'
+          "$RUNNER_TEMP/wheel-venv/bin/legiverted" process "$RUNNER_TEMP/wheel-smoke.pdf" --output-root "$RUNNER_TEMP/wheel-output-absolute" --profile fast --json |
+            "$RUNNER_TEMP/wheel-venv/bin/python" -c 'import json,sys; value=json.load(sys.stdin); assert value["exit_code"] == 0 and value["page_count"] == 1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legiverted-distributions
+          path: dist/*

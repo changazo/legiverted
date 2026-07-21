@@ -1,16 +1,43 @@
 # Output Schema
 
-Legiverted outputs are directory-based, self-describing, and validated against Draft 2020-12 JSON Schemas. Version 0.2.0 uses output schema `2.0`.
+Legiverted 0.3.0 emits directory-based output schema `3.0`, validated with Draft 2020-12 JSON Schemas under `schemas/v3/`. Retained contracts are immutable: the five root `schemas/*.schema.json` files describe schema 1.0 and the eleven files under `schemas/v2/` describe schema 2.0.
 
-The five root-level `schemas/*.schema.json` files remain the legacy schema-1.0 contracts. Schema-2.0 contracts live under `schemas/v2/` and cover the manifest, process result, page, text block, chunk, semantic block, OCR region, Docling coverage, canonical figure, canonical table, and QA report.
+Consumers must read `schema_version` before selecting a contract. Do not combine records from different schema versions in one index without an explicit adapter.
 
-Run `make schemas` after intentional model or contract changes; it canonicalizes and validates all 11 files under `schemas/v2/` without touching the five retained 1.0 schemas. `make schemas-check` fails on non-canonical or invalid 2.0 contracts without rewriting them. A consumer should read `schema_version` before selecting a schema and parsing records.
+## Schema management
+
+Schema 3.0 has 19 contracts:
+
+```text
+artifact-registry.schema.json
+canonical-figure.schema.json
+canonical-table.schema.json
+chunk.schema.json
+docling-coverage.schema.json
+manifest.schema.json
+note.schema.json
+ocr-region.schema.json
+order-diagnostic.schema.json
+page.schema.json
+paragraph-assembly.schema.json
+processing-report.schema.json
+process-result.schema.json
+qa-report.schema.json
+scoped-quality.schema.json
+semantic-block.schema.json
+semantic-mapping.schema.json
+text-block.schema.json
+vector-visual.schema.json
+```
+
+After an intentional model change, `make schemas` generates and canonicalizes schema 3.0 only. `make schemas-check` is read-only: it validates schema freshness and confirms that retained schema-1.0 and schema-2.0 files have not changed.
 
 ## Directory layout
 
 ```text
 <document_id>/
 |-- README.md
+|-- artifact_registry.json
 |-- manifest.json
 |-- processing_report.json
 |-- source/
@@ -19,7 +46,7 @@ Run `make schemas` after intentional model or contract changes; it canonicalizes
 |   |-- pdf_metadata.json
 |   `-- ocr_enriched.pdf                 # only when document OCR runs
 |-- corpus/
-|   |-- agent_corpus_page_bounded.txt    # semantic alias and primary corpus
+|   |-- agent_corpus_page_bounded.txt    # semantic primary alias
 |   |-- agent_corpus_page_bounded.md
 |   |-- semantic_page_bounded.txt
 |   |-- semantic_page_bounded.md
@@ -28,25 +55,32 @@ Run `make schemas` after intentional model or contract changes; it canonicalizes
 |   `-- document_normalized.txt
 |-- pages/                               # semantic page Markdown
 |-- pages_semantic/                      # explicit semantic page Markdown
-|-- pages_raw/                           # untouched native page text
+|-- pages_raw/                           # native physical-order text
 |-- page_images/
 |-- ocr_regions/                         # derived region crops
 |-- figures/
 |   `-- canonical/
 |-- tables/
-|   `-- canonical/                       # JSON/Markdown/HTML/optional CSV bundles
+|   `-- canonical/                       # JSON/Markdown/HTML/optional CSV
 |-- structured/
 |   |-- pages.jsonl
 |   |-- blocks.jsonl
 |   |-- semantic_blocks.jsonl
+|   |-- semantic_mappings.jsonl
+|   |-- order_diagnostics.jsonl
+|   |-- paragraph_assemblies.jsonl
+|   |-- notes.jsonl
+|   |-- footnotes.jsonl                  # compatibility-oriented subset
 |   |-- ocr_regions.jsonl
+|   |-- vector_visuals.jsonl
 |   |-- embedded_images.jsonl
+|   |-- visual_assets.jsonl
 |   |-- figures.jsonl
 |   |-- canonical_figures.jsonl
 |   |-- tables.jsonl
 |   |-- canonical_tables.jsonl
 |   |-- references.jsonl
-|   `-- footnotes.jsonl
+|   `-- semantic_order.json
 |-- chunks/chunks_page_safe.jsonl
 |-- extractors/
 |   |-- docling/
@@ -56,119 +90,109 @@ Run `make schemas` after intentional model or contract changes; it canonicalizes
 |   `-- grobid/
 `-- qa/
     |-- qa_report.json
+    |-- quality_assessments.jsonl
     |-- suspicious_pages.jsonl
     `-- visual_overlays/
 ```
 
-Some optional extractor files are empty or absent when the corresponding component is disabled or unavailable. Their tool status and any degradation are explicit in the reports; file presence alone never means extraction succeeded.
+Optional extractor files may be empty or absent when a component is disabled or unavailable. File presence alone never proves successful or complete extraction; use the reports and coverage records.
 
-## Manifest and process result
+## Run-level contracts
 
-`manifest.json` is the persisted run contract. Important schema 2.0 additions are:
+### `manifest.json`
 
-- `exact_corpus` and `semantic_corpus`, alongside the semantic `primary_corpus`;
-- `visual_asset_count`, `canonical_figure_count`, and `canonical_table_count`;
-- `docling_coverage`;
-- `quality.structurally_valid`;
-- `quality.extraction_complete`;
-- `quality.semantic_order_reliable`;
-- `quality.citation_ready`.
+The manifest is the portable persisted run contract. It records the source basename and hash, stable document ID, version/schema, resolved configuration, relative artifact paths, component status/versions, extraction counts, Docling coverage summary, and document-level quality.
 
-The immediate `--json` `ProcessResult` explicitly carries `schema_version: "2.0"`. It may contain absolute `output_dir`, `manifest`, and `primary_corpus` paths for orchestration and exposes the four quality booleans. Persistent artifacts omit absolute source/home paths unless `record_absolute_paths: true`.
+Important corpus paths are:
 
-In schema 2.0, `ok` mirrors `citation_ready`; the JSON Schema rejects contradictory boolean pairs. Failures raised before QA may use `ok: false` with `citation_ready: null`. Command completion is represented by the process exit code: optional degradations can yield exit code 0, persisted artifacts, and `ok: false`. Consumers must inspect all quality booleans and QA issues.
+- `exact_corpus`: native physical-order verification corpus;
+- `semantic_corpus`: reconciled semantic corpus;
+- `primary_corpus`: semantic agent-facing alias.
+
+Important counts distinguish raw and reconciled concepts, including raw visual assets, canonical figures/tables, vector visuals, semantic mappings, order diagnostics, paragraph assemblies, notes, and scoped quality assessments.
+
+### `processing_report.json`
+
+The processing report contains stage-level diagnostics, timings/status, resolved tool configuration, reconciliation summaries, counts, and document quality. It is an audit report, not a substitute for evidence records or `qa/qa_report.json`.
+
+### Immediate `ProcessResult`
+
+`process --json` writes exactly one object to stdout and identifies schema `3.0`. Runtime paths such as `output_dir`, `manifest`, and `primary_corpus` may be absolute so an orchestrator can open them. Persistent artifacts omit absolute source/home paths by default.
+
+`ok` mirrors document-level `citation_ready`. The process exit code represents command/policy completion, so an optional degradation can produce exit code 0, usable evidence artifacts, and `ok: false`. Pre-QA failures may report `citation_ready: null`. Consumers must inspect all four quality booleans and QA issues.
+
+### `artifact_registry.json`
+
+The registry inventories generated artifacts with relative `path`, `media_type`, applicable `schema`, `record_count`, and `sha256`. It supports integrity checks and machine discovery without leaking runtime paths. It intentionally does not contain a hash of itself.
 
 ## Evidence records
 
 ### `structured/pages.jsonl`
 
-One record per physical PDF page. Important fields include:
+One record per physical PDF page. Records include page index/number, internal and printed labels, dimensions/rotation, native and semantic text, extraction/order metadata, semantic and mapping IDs, order-diagnostic IDs, omitted furniture, embedded images, render path, and page-scoped quality.
 
-- `page_index` and `page_number`;
-- internal `pdf_page_label` and detected `printed_page_label`;
-- `width`, `height`, and `rotation`;
-- `extraction_source`;
-- immutable `raw_text` and derived `normalized_text`;
-- derived `semantic_text`, semantic source/confidence, and semantic block IDs;
-- excluded furniture block IDs;
-- native blocks, embedded-image IDs, and page-render path.
-
-Printed page labels retain the exact source edge block and token geometry where recoverable; composite strings such as `25 APRIL 2019 | VOL 568 | NATURE | 477` may resolve to token `477` without discarding the source block.
+A printed page label retains the complete source edge block plus the exact token bounding box, method, and confidence. The physical page number, PDF-internal label, and printed token are distinct citation systems.
 
 ### `structured/blocks.jsonl`
 
-Native evidence blocks use stable `P####-B####` IDs and retain page, geometry, lines, spans, fonts, sizes, flags, colors, text, and `physical_order_index`. Schema 2.0 also attaches derived semantic order, role, confidence, Docling mappings, and exclusion flags without altering the native text.
+Native evidence blocks use stable IDs such as `P0007-B0014` and retain physical page, text, lines/spans, fonts, flags/colors, bounding box, and `physical_order_index`. Derived fields may reference semantic order, roles, mappings, and exclusion decisions, but native text and geometry do not change.
 
 ## Reconciled semantic records
 
+### `structured/semantic_mappings.jsonl`
+
+Mappings explicitly represent `one_to_one`, `one_to_many`, `many_to_one`, unresolved-native, and unresolved-Docling relationships. Records include physical page, evidence/Docling IDs, `text_score`, `bbox_score`, `role_score`, `sequence_score`, `total_score`, confidence, status, and reason. Referenced semantic/evidence records retain the underlying text and geometry. Mappings are the authoritative bridge between external structure and native evidence.
+
 ### `structured/semantic_blocks.jsonl`
 
-Each semantic record includes:
+Semantic blocks include both physical and semantic order, source/confidence, role/confidence, text, evidence IDs/bounding boxes, mapping IDs, Docling/OCR links, canonical figure/table links, exclusion status, and continuation metadata. OCR-derived records retain explicit OCR-region provenance and never masquerade as native evidence.
 
-- stable semantic block ID and physical page;
-- `physical_order_index` and `semantic_order_index`;
-- `semantic_order_source`: `docling`, `geometric_fallback`, `native_single_column`, or `ocr_region`;
-- semantic-order and role confidence;
-- classified block role;
-- semantic text;
-- evidence block IDs and bounding boxes;
-- Docling element IDs and OCR-region IDs;
-- chunk exclusion flag;
-- optional paragraph continuation metadata.
+### `structured/order_diagnostics.jsonl`
 
-An OCR-derived record has an OCR-region provenance link; it does not masquerade as native evidence.
+Order diagnostics explain page-local regions, columns, transitions, related mapping IDs, confidence, and reasons. They support conservative `READING_ORDER_COLUMN_INTERLEAVING_RISK` warnings and visual overlays.
 
 ### `structured/ocr_regions.jsonl`
 
-Each region records its page and bounding box, source render/assets, area and native-overlap diagnostics, risk score, screenshot classification, OCR attempt/success, local engine/version/languages/parameters, confidence, text, and crop path. Low-confidence or unsuccessful records remain present for audit.
+Each raster-risk region records page/bounding box, source render or assets and hash, area/native-overlap diagnostics, screenshot classification, OCR attempt/success, engine/version/languages/parameters, confidence, text, crop, preprocessing, and cache provenance. When configured, `words` preserves per-token text, confidence, and page-coordinate bounding boxes.
 
-### Docling coverage
+### `structured/vector_visuals.jsonl`
 
-`extractors/docling/coverage.json` and `manifest.docling_coverage` record:
+Vector-visual records identify drawing-heavy regions separately from embedded raster images and canonical figures. They retain page geometry, drawing indices/counts, primitive count, area/text overlap, confidence, source, and risk flags. A detected vector region is not a complete semantic reconstruction of the graphic.
 
-- requested one-based page range and page list;
-- pages seen in item provenance;
-- missing pages and coverage ratio;
-- complete/incomplete state;
-- Docling version and resolved conversion configuration.
+### Figures and tables
 
-Incomplete optional coverage emits `DOCLING_PAGE_COVERAGE_MISMATCH` and uses geometric fallback. Incomplete required coverage fails processing with a nonzero exit code.
+`embedded_images.jsonl`, `visual_assets.jsonl`, `figures.jsonl`, and `tables.jsonl` retain raw extractor findings. `canonical_figures.jsonl` groups duplicate assets and shared-caption panels while preserving source provenance. `visual_asset_count` must not be interpreted as a scholarly-figure count; use `canonical_figure_count`.
+
+`canonical_tables.jsonl` points to bundles with caption, physical page/bounding box, extractor provenance, cell-grid JSON, Markdown, HTML preserving spans, visual crop metadata, confidence/warnings, and CSV only when the table is rectangular and lossless.
+
+### `structured/notes.jsonl`
+
+Typed note records classify affiliations, author notes, correspondence, equal-contribution notes, scholarly footnotes, endnotes, and unknown notes. They can link native evidence and local GROBID identifiers to physical page, bounding box, anchor, confidence, and unresolved reason. `footnotes.jsonl` remains for compatibility; new consumers should use `notes.jsonl`.
+
+### `structured/paragraph_assemblies.jsonl`
+
+Optional cross-page assemblies include ordered page-safe segments, semantic/evidence IDs, bounding boxes, text/source character ranges, continuation flags, confidence, signals, and transformations. They aid comprehension only. They do not replace page-bounded corpora or chunks and must not be used as the sole citation source.
 
 ## Page-bounded corpora and chunks
 
-`corpus/native_exact_page_bounded.*` preserves physical/native ordering and is the text-side verification corpus. `corpus/semantic_page_bounded.*` uses reconciled semantic order and excludes repeated furniture by default. `agent_corpus_page_bounded.*` is the semantic primary alias retained for convenient consumers.
+`native_exact_page_bounded.*` preserves minimally transformed native extraction in physical order. `semantic_page_bounded.*` uses reconciled reading order and excludes repeated furniture by default. `agent_corpus_page_bounded.*` is the semantic primary alias.
 
-All variants use explicit `PDF_PAGE_START` and `PDF_PAGE_END` markers. Page-safe chunks are produced from semantic blocks and each chunk belongs to exactly one physical page. Besides text and labels, a chunk includes:
+Every corpus retains explicit `PDF_PAGE_START`/`PDF_PAGE_END` markers. `chunks/chunks_page_safe.jsonl` is built from semantic order and belongs to exactly one physical page. A chunk retains semantic block IDs, native block IDs/bounding boxes, paragraph identifiers, omitted furniture, OCR links, source modes, confidence, source character ranges, and chunk-scoped quality. Mapping records are reached through the referenced semantic blocks. Schema validation rejects foreign-page evidence references.
 
-- native evidence `block_ids` and `block_bboxes`;
-- `semantic_block_ids`;
-- omitted evidence/furniture IDs;
-- OCR-region IDs;
-- semantic-order sources and aggregate confidence;
-- source character ranges.
+## Scoped QA
 
-The validator rejects chunks with foreign-page evidence IDs.
+`qa/qa_report.json` reports document quality and structured issues. `qa/quality_assessments.jsonl` adds page- and chunk-scoped assessments. All scopes distinguish:
 
-## Figures and tables
+```json
+{
+  "structurally_valid": true,
+  "extraction_complete": false,
+  "semantic_order_reliable": false,
+  "citation_ready": false
+}
+```
 
-`structured/embedded_images.jsonl` and `structured/figures.jsonl` retain raw extractor assets. `structured/canonical_figures.jsonl` groups assets that represent one scholarly figure and records the figure number, resolved caption, pages/bounding boxes, asset IDs, extractor sources, confidence, and warnings. `visual_asset_count` therefore must not be interpreted as a scholarly-figure count.
-
-`structured/tables.jsonl` retains raw table detections. `structured/canonical_tables.jsonl` points to canonical bundles containing:
-
-- logical cell-grid JSON;
-- Markdown;
-- HTML preserving row and column spans;
-- CSV when the grid is rectangular and lossless;
-- visual crop metadata;
-- caption, physical page/bounding box, extractor provenance, confidence, and warnings.
-
-The semantic corpus includes table anchors that point to canonical representations.
-
-## QA report
-
-`qa/qa_report.json` separates `error_count`, `warning_count`, issues, and the four quality booleans. Issues contain `severity`, `code`, `message`, optional `page_number`, `related_ids`, structured `evidence`, and `suggested_remediation`.
-
-Content-quality codes introduced in schema 2.0 include:
+Issues have stable `issue_id`, `severity`, `dimension`, `scope`, optional page/chunk, related block/asset/mapping IDs, message/context, structured evidence, and suggested remediation. Important codes include:
 
 ```text
 READING_ORDER_COLUMN_INTERLEAVING_RISK
@@ -181,19 +205,35 @@ SEMANTIC_CHUNK_FURNITURE_CONTAMINATION
 ABSOLUTE_PATH_DISCLOSURE
 ```
 
+## Docling coverage
+
+`extractors/docling/coverage.json` records physical/requested/seen/missing/unexpected pages, ratio, per-page completion, item-provenance count, conversion status/error, version/configuration, requested batches, reliable/unreliable pages, and cache key/hit. Only reliable pages may use Docling reading order.
+
+Incomplete optional coverage warns and uses deterministic fallback. Incomplete required coverage fails with a nonzero exit; a converter returning without raising is never sufficient evidence of complete coverage.
+
+## Read-only diagnostic payloads
+
+`inspect-page OUTPUT_DIR PAGE --json` joins one physical page's evidence blocks, semantic blocks, mappings, order diagnostics, paragraph assemblies, chunks, OCR regions, figures, vector visuals, tables, notes, scoped quality, and QA issues. `qa OUTPUT_DIR [--page PAGE] --json` returns document/page quality, counts, and filtered issues. Both commands accept existing schema-2.0 and schema-3.0 output directories and do not reprocess the PDF.
+
+## Migration from schema 2.0 to 3.0
+
+Schema 3.0 is intentionally breaking. Consumers migrating from 2.0 should:
+
+1. require both result and manifest `schema_version == "3.0"`, then select `schemas/v3/`;
+2. ingest `semantic_mappings.jsonl` instead of inferring Docling/native relationships from block-local fields;
+3. ingest `order_diagnostics.jsonl` and scoped quality rather than treating one document boolean as sufficient for every page/chunk;
+4. accept stable issue IDs, dimensions, scopes, optional chunk IDs, and structured evidence in QA issues;
+5. treat `paragraph_assemblies.jsonl` as optional comprehension metadata while keeping citation retrieval page bounded;
+6. use `notes.jsonl` for typed notes and retain `footnotes.jsonl` only as a compatibility subset;
+7. account for OCR preprocessing/cache fields and optional word boxes;
+8. keep vector visuals separate from raster assets and canonical scholarly figures;
+9. use `artifact_registry.json` for portable artifact discovery and integrity checks;
+10. allow semantic block/chunk IDs to change when improved reconciliation changes reading order.
+
+Stable migration anchors are source SHA-256, physical page, native evidence block ID, and native bounding box. Re-index semantic records and chunks; do not join old and new semantic IDs by position.
+
+Schema 3.0 does not alter the central citation rule: discover in semantic output, then verify exact language against native evidence or the rendered/original page.
+
 ## Migration from schema 1.0
 
-Schema 2.0 is intentionally breaking because schema 1.0 sent native PyMuPDF order directly into the agent corpus and exposed only undifferentiated success/error counts.
-
-Consumers migrating from 1.0 should:
-
-1. require both `ProcessResult.schema_version == "2.0"` and `manifest.schema_version == "2.0"` before using new fields;
-2. treat `primary_corpus` as semantic and use `exact_corpus` or `native_exact_page_bounded.*` for quotation verification;
-3. stop assuming chunk order is native block order;
-4. follow `semantic_block_ids`, `block_ids`, and `block_bboxes` for provenance;
-5. replace `figure_count` assumptions with `visual_asset_count` or `canonical_figure_count`, as appropriate;
-6. inspect all four quality booleans instead of treating `ok` or zero structural errors as content certification;
-7. tolerate optional/degraded Docling by reading its coverage record;
-8. stop expecting absolute source or output paths in persistent manifests unless explicitly enabled.
-
-Do not mix records from schema 1.0 and 2.0 in one index without an explicit adapter.
+Schema 2.0 introduced the evidence/semantic split, dual corpora, page-safe semantic chunks, canonical visuals/tables, complete-range Docling coverage, and four document-quality booleans. A schema-1.0 consumer must first adopt those semantics, then apply the 2.0-to-3.0 changes above. Do not infer compatibility from similar filenames.

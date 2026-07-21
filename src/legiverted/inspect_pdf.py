@@ -34,7 +34,9 @@ def inspect_pdf(path: Path) -> PDFInspection:
         try:
             unlocked = bool(reader.decrypt(""))
         except Exception as exc:
-            raise InputError("Encrypted PDF requires a password; password input is not supported.") from exc
+            raise InputError(
+                "Encrypted PDF requires a password; password input is not supported."
+            ) from exc
         if not unlocked:
             raise InputError("Encrypted PDF requires a password; password input is not supported.")
 

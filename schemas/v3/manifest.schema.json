@@ -1,0 +1,554 @@
+{
+  "$defs": {
+    "DoclingCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_results": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Batch Results",
+          "type": "array"
+        },
+        "cache_hit": {
+          "default": false,
+          "title": "Cache Hit",
+          "type": "boolean"
+        },
+        "cache_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cache Key"
+        },
+        "complete": {
+          "default": false,
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "configuration": {
+          "additionalProperties": true,
+          "title": "Configuration",
+          "type": "object"
+        },
+        "conversion_status": {
+          "default": "unknown",
+          "title": "Conversion Status",
+          "type": "string"
+        },
+        "coverage_ratio": {
+          "default": 0.0,
+          "title": "Coverage Ratio",
+          "type": "number"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "missing_pages": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Missing Pages",
+          "type": "array"
+        },
+        "page_coverage_complete": {
+          "default": false,
+          "title": "Page Coverage Complete",
+          "type": "boolean"
+        },
+        "pages_seen": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Pages Seen",
+          "type": "array"
+        },
+        "physical_page_count": {
+          "default": 0,
+          "title": "Physical Page Count",
+          "type": "integer"
+        },
+        "provenance_item_count": {
+          "default": 0,
+          "title": "Provenance Item Count",
+          "type": "integer"
+        },
+        "reliable_pages": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Reliable Pages",
+          "type": "array"
+        },
+        "requested_page_count": {
+          "default": 0,
+          "title": "Requested Page Count",
+          "type": "integer"
+        },
+        "requested_pages": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Requested Pages",
+          "type": "array"
+        },
+        "requested_range": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Requested Range",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "unexpected_pages": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Unexpected Pages",
+          "type": "array"
+        },
+        "unreliable_pages": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Unreliable Pages",
+          "type": "array"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "title": "DoclingCoverage",
+      "type": "object"
+    },
+    "QualitySummary": {
+      "additionalProperties": false,
+      "properties": {
+        "citation_ready": {
+          "title": "Citation Ready",
+          "type": "boolean"
+        },
+        "extraction_complete": {
+          "title": "Extraction Complete",
+          "type": "boolean"
+        },
+        "issue_codes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Issue Codes",
+          "type": "array"
+        },
+        "issue_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Issue Ids",
+          "type": "array"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "semantic_order_reliable": {
+          "title": "Semantic Order Reliable",
+          "type": "boolean"
+        },
+        "structurally_valid": {
+          "title": "Structurally Valid",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "structurally_valid",
+        "extraction_complete",
+        "semantic_order_reliable",
+        "citation_ready"
+      ],
+      "title": "QualitySummary",
+      "type": "object"
+    },
+    "ToolStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "executed": {
+          "default": false,
+          "title": "Executed",
+          "type": "boolean"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "required": [
+        "name",
+        "enabled",
+        "available"
+      ],
+      "title": "ToolStatus",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "artifact_registry": {
+      "default": "artifact_registry.json",
+      "title": "Artifact Registry",
+      "type": "string"
+    },
+    "block_count": {
+      "minimum": 0,
+      "title": "Block Count",
+      "type": "integer"
+    },
+    "canonical_figure_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Canonical Figure Count",
+      "type": "integer"
+    },
+    "canonical_table_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Canonical Table Count",
+      "type": "integer"
+    },
+    "chunk_count": {
+      "minimum": 0,
+      "title": "Chunk Count",
+      "type": "integer"
+    },
+    "command": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Command",
+      "type": "array"
+    },
+    "completed_at_utc": {
+      "format": "date-time",
+      "title": "Completed At Utc",
+      "type": "string"
+    },
+    "config": {
+      "additionalProperties": true,
+      "title": "Config",
+      "type": "object"
+    },
+    "docling_coverage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DoclingCoverage"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "document_id": {
+      "title": "Document Id",
+      "type": "string"
+    },
+    "exact_corpus": {
+      "title": "Exact Corpus",
+      "type": "string"
+    },
+    "figure_count": {
+      "minimum": 0,
+      "title": "Figure Count",
+      "type": "integer"
+    },
+    "git_commit": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Git Commit"
+    },
+    "input_sha256": {
+      "title": "Input Sha256",
+      "type": "string"
+    },
+    "note_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Note Count",
+      "type": "integer"
+    },
+    "notes": {
+      "default": "structured/notes.jsonl",
+      "title": "Notes",
+      "type": "string"
+    },
+    "order_diagnostic_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Order Diagnostic Count",
+      "type": "integer"
+    },
+    "order_diagnostics": {
+      "default": "structured/order_diagnostics.jsonl",
+      "title": "Order Diagnostics",
+      "type": "string"
+    },
+    "output_directory": {
+      "title": "Output Directory",
+      "type": "string"
+    },
+    "page_count": {
+      "minimum": 0,
+      "title": "Page Count",
+      "type": "integer"
+    },
+    "paragraph_assemblies": {
+      "default": "structured/paragraph_assemblies.jsonl",
+      "title": "Paragraph Assemblies",
+      "type": "string"
+    },
+    "paragraph_assembly_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Paragraph Assembly Count",
+      "type": "integer"
+    },
+    "pipeline_name": {
+      "default": "legiverted",
+      "title": "Pipeline Name",
+      "type": "string"
+    },
+    "pipeline_version": {
+      "title": "Pipeline Version",
+      "type": "string"
+    },
+    "platform": {
+      "title": "Platform",
+      "type": "string"
+    },
+    "primary_corpus": {
+      "title": "Primary Corpus",
+      "type": "string"
+    },
+    "profile": {
+      "title": "Profile",
+      "type": "string"
+    },
+    "python_version": {
+      "title": "Python Version",
+      "type": "string"
+    },
+    "qa_error_count": {
+      "minimum": 0,
+      "title": "Qa Error Count",
+      "type": "integer"
+    },
+    "qa_warning_count": {
+      "minimum": 0,
+      "title": "Qa Warning Count",
+      "type": "integer"
+    },
+    "quality": {
+      "$ref": "#/$defs/QualitySummary"
+    },
+    "quality_assessment_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Quality Assessment Count",
+      "type": "integer"
+    },
+    "quality_assessments": {
+      "default": "qa/quality_assessments.jsonl",
+      "title": "Quality Assessments",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0"
+    },
+    "semantic_corpus": {
+      "title": "Semantic Corpus",
+      "type": "string"
+    },
+    "semantic_mapping_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Semantic Mapping Count",
+      "type": "integer"
+    },
+    "semantic_mappings": {
+      "default": "structured/semantic_mappings.jsonl",
+      "title": "Semantic Mappings",
+      "type": "string"
+    },
+    "source_file_name": {
+      "title": "Source File Name",
+      "type": "string"
+    },
+    "source_path_at_processing_time": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source Path At Processing Time"
+    },
+    "source_pdf": {
+      "title": "Source Pdf",
+      "type": "string"
+    },
+    "started_at_utc": {
+      "format": "date-time",
+      "title": "Started At Utc",
+      "type": "string"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/ToolStatus"
+      },
+      "title": "Tools",
+      "type": "array"
+    },
+    "vector_visual_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Vector Visual Count",
+      "type": "integer"
+    },
+    "visual_asset_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Visual Asset Count",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "pipeline_name",
+    "pipeline_version",
+    "document_id",
+    "input_sha256",
+    "source_file_name",
+    "source_path_at_processing_time",
+    "output_directory",
+    "profile",
+    "command",
+    "started_at_utc",
+    "completed_at_utc",
+    "python_version",
+    "platform",
+    "git_commit",
+    "config",
+    "tools",
+    "page_count",
+    "block_count",
+    "chunk_count",
+    "figure_count",
+    "visual_asset_count",
+    "vector_visual_count",
+    "canonical_figure_count",
+    "canonical_table_count",
+    "semantic_mapping_count",
+    "order_diagnostic_count",
+    "paragraph_assembly_count",
+    "note_count",
+    "quality_assessment_count",
+    "qa_error_count",
+    "qa_warning_count",
+    "primary_corpus",
+    "exact_corpus",
+    "semantic_corpus",
+    "semantic_mappings",
+    "order_diagnostics",
+    "paragraph_assemblies",
+    "notes",
+    "quality_assessments",
+    "artifact_registry",
+    "source_pdf",
+    "docling_coverage",
+    "quality"
+  ],
+  "title": "ProcessingManifest",
+  "type": "object"
+}

@@ -200,7 +200,9 @@ def _caption_from_mapping(value: Mapping[str, Any], fallback_id: str) -> Caption
     )
 
 
-def _normalize_captions(captions: Sequence[Mapping[str, Any] | CaptionCandidate]) -> list[CaptionCandidate]:
+def _normalize_captions(
+    captions: Sequence[Mapping[str, Any] | CaptionCandidate],
+) -> list[CaptionCandidate]:
     normalized: list[CaptionCandidate] = []
     for index, caption in enumerate(captions, start=1):
         if isinstance(caption, CaptionCandidate):
@@ -234,7 +236,10 @@ def compute_perceptual_hash(path: Path, *, hash_size: int = 8) -> str:
             (hash_size + 1, hash_size),
             resample=image_module.Resampling.LANCZOS,
         )
-        pixels = list(image.getdata())
+        if hasattr(image, "get_flattened_data"):
+            pixels = list(image.get_flattened_data())
+        else:  # Pillow 11 compatibility; removed once the minimum reaches 12.
+            pixels = list(image.getdata())
     bits = 0
     for row in range(hash_size):
         offset = row * (hash_size + 1)
@@ -401,7 +406,11 @@ def _association_score(
     caption: CaptionCandidate,
     page_size: PageSize | None,
 ) -> float | None:
-    if placement.page_number != caption.page_number or placement.bbox is None or caption.bbox is None:
+    if (
+        placement.page_number != caption.page_number
+        or placement.bbox is None
+        or caption.bbox is None
+    ):
         return None
     if _is_logo_like(placement, page_size):
         return None
@@ -411,7 +420,9 @@ def _association_score(
     if overlap < 0.20:
         return None
 
-    page_height = page_size[1] if page_size is not None else max(image_bbox[3], caption_bbox[3], 792.0)
+    page_height = (
+        page_size[1] if page_size is not None else max(image_bbox[3], caption_bbox[3], 792.0)
+    )
     max_gap = max(42.0, page_height * 0.115)
     gap = caption_bbox[1] - image_bbox[3]
     image_height = image_bbox[3] - image_bbox[1]
@@ -449,14 +460,18 @@ def _match_caption(
             score = _association_score(placement, caption, page_size)
             if score is not None:
                 candidates.append(
-                    _CaptionMatch(caption=caption, score=min(0.99, score + 0.05), method="text_and_spatial")
+                    _CaptionMatch(
+                        caption=caption, score=min(0.99, score + 0.05), method="text_and_spatial"
+                    )
                 )
         if not matching and explicit.bbox is None:
             candidates.append(_CaptionMatch(caption=explicit, score=0.64, method="asset_metadata"))
         elif not matching:
             score = _association_score(placement, explicit, page_size)
             if score is not None:
-                candidates.append(_CaptionMatch(caption=explicit, score=score, method="asset_metadata_spatial"))
+                candidates.append(
+                    _CaptionMatch(caption=explicit, score=score, method="asset_metadata_spatial")
+                )
 
     candidates.sort(key=lambda item: (-item.score, item.caption.caption_id))
     if not candidates:
@@ -734,7 +749,11 @@ def canonicalize_figures(
             same_number = _figure_number(left_match.caption.text) == _figure_number(
                 right_match.caption.text
             )
-            if same_caption and same_number and _panel_pair(left, right, left_match, sizes.get(left.page_number)):
+            if (
+                same_caption
+                and same_number
+                and _panel_pair(left, right, left_match, sizes.get(left.page_number))
+            ):
                 disjoint_set.union(left_index, right_index)
 
     groups: dict[int, list[_Placement]] = {}
@@ -784,7 +803,9 @@ def canonicalize_figures(
         confidence = min(0.99, confidence)
 
         asset_rows = []
-        for placement in sorted(group, key=lambda item: (item.source, item.asset_id, item.placement_id)):
+        for placement in sorted(
+            group, key=lambda item: (item.source, item.asset_id, item.placement_id)
+        ):
             asset_rows.append(
                 {
                     "asset_id": placement.asset_id,
@@ -829,9 +850,7 @@ def canonicalize_figures(
                 )
             )
 
-    represented_ids = {
-        asset_id for figure in canonical_figures for asset_id in figure["asset_ids"]
-    }
+    represented_ids = {asset_id for figure in canonical_figures for asset_id in figure["asset_ids"]}
     all_ids = {_asset_id(asset, index + 1) for index, asset in enumerate(raw_assets)}
     unassigned.update(all_ids - represented_ids)
     issues.sort(

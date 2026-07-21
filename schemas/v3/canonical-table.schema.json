@@ -1,0 +1,245 @@
+{
+  "$defs": {
+    "bbox": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "cell": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/bbox"
+        },
+        "column": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "column_header": {
+          "type": "boolean"
+        },
+        "column_span": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "derived_from_ocr": {
+          "type": "boolean"
+        },
+        "row": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "row_header": {
+          "type": "boolean"
+        },
+        "row_span": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "row",
+        "column",
+        "text",
+        "row_span",
+        "column_span",
+        "column_header",
+        "row_header",
+        "bbox",
+        "confidence",
+        "derived_from_ocr"
+      ],
+      "type": "object"
+    },
+    "crop": {
+      "additionalProperties": false,
+      "properties": {
+        "bbox": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "dpi": {
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "page_number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "page_number",
+        "bbox",
+        "path",
+        "source",
+        "dpi",
+        "sha256"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/canonical-table.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bbox": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "canonical_table_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "caption": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "caption_bbox": {
+      "$ref": "#/$defs/bbox"
+    },
+    "caption_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cells": {
+      "items": {
+        "$ref": "#/$defs/cell"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "column_count": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "crop": {
+      "$ref": "#/$defs/crop"
+    },
+    "exports": {
+      "additionalProperties": false,
+      "properties": {
+        "csv": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "html": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "json": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "markdown": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "json",
+        "markdown",
+        "html",
+        "csv"
+      ],
+      "type": "object"
+    },
+    "page_number": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "rectangular": {
+      "type": "boolean"
+    },
+    "row_count": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "source_provenance": {
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "structural_warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "canonical_table_id",
+    "page_number",
+    "bbox",
+    "caption",
+    "caption_id",
+    "caption_bbox",
+    "row_count",
+    "column_count",
+    "cells",
+    "rectangular",
+    "source_provenance",
+    "confidence",
+    "structural_warnings",
+    "crop"
+  ],
+  "title": "Canonical structured table record",
+  "type": "object"
+}

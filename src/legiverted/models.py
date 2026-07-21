@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Self, TypeAlias
@@ -7,65 +8,87 @@ from typing import Any, Literal, Self, TypeAlias
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class OCRConfig(BaseModel):
+class StrictConfigModel(BaseModel):
+    """Configuration records reject misspelled or unsupported keys."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class OCRConfig(StrictConfigModel):
     enabled: bool = True
     mode: Literal["never", "auto", "always"] = "auto"
-    languages: list[str] = Field(default_factory=lambda: ["eng"])
-    min_chars_per_page: int = 30
-    max_low_text_page_ratio: float = 0.20
+    languages: list[str] = Field(default_factory=lambda: ["eng"], min_length=1)
+    min_chars_per_page: int = Field(default=30, ge=0)
+    max_low_text_page_ratio: float = Field(default=0.20, ge=0.0, le=1.0)
     raster_regions: bool = True
     # Wide prompt/code screenshots can contain substantial text while using
     # only a thin horizontal band of the physical page.
-    raster_min_area_ratio: float = 0.05
-    raster_max_overlapping_native_chars: int = 160
-    raster_min_pixel_area: int = 90_000
-    raster_min_confidence: float = 60.0
-    raster_psm: int = 6
+    raster_min_area_ratio: float = Field(default=0.05, ge=0.0, le=1.0)
+    raster_max_overlapping_native_chars: int = Field(default=160, ge=0)
+    raster_min_pixel_area: int = Field(default=90_000, ge=1)
+    raster_min_confidence: float = Field(default=60.0, ge=0.0, le=100.0)
+    raster_psm: int = Field(default=6, ge=0, le=13)
+    preprocess: bool = True
+    preprocess_scale: float = Field(default=1.5, ge=1.0, le=4.0)
+    preprocess_autocontrast: bool = True
+    preprocess_sharpen: bool = True
+    keep_word_boxes: bool = True
+    cache_enabled: bool = True
 
 
-class DoclingConfig(BaseModel):
+class DoclingConfig(StrictConfigModel):
     enabled: bool = True
     required: bool = False
+    page_batch_size: int = Field(default=1, ge=1, le=100)
+    cache_enabled: bool = True
 
 
-class SemanticConfig(BaseModel):
+class SemanticConfig(StrictConfigModel):
     enabled: bool = True
     prefer_docling: bool = True
     exclude_furniture: bool = True
-    minimum_reliable_confidence: float = 0.65
+    minimum_docling_mapping_ratio: float = Field(default=0.65, ge=0.0, le=1.0)
+    minimum_block_order_confidence: float = Field(default=0.65, ge=0.0, le=1.0)
+    minimum_page_order_confidence: float = Field(default=0.65, ge=0.0, le=1.0)
+    include_figure_text_in_chunks: bool = False
+    include_raster_text_in_chunks: bool = True
+    cross_page_assemblies: bool = True
+    minimum_continuation_confidence: float = Field(default=0.72, ge=0.0, le=1.0)
 
 
-class GrobidConfig(BaseModel):
+class GrobidConfig(StrictConfigModel):
     enabled: bool = False
     required: bool = False
     url: str = "http://localhost:8070"
-    timeout_seconds: int = 300
-    consolidate_header: int = 0
-    consolidate_citations: int = 0
+    timeout_seconds: int = Field(default=300, ge=1, le=3600)
+    consolidate_header: int = Field(default=0, ge=0, le=2)
+    consolidate_citations: int = Field(default=0, ge=0, le=2)
 
 
-class NormalizationConfig(BaseModel):
+class NormalizationConfig(StrictConfigModel):
     unicode_form: Literal["NFC", "NFKC", "NFD", "NFKD"] = "NFC"
     replace_nonbreaking_spaces: bool = True
     remove_control_characters: bool = True
     dehyphenate_within_page: bool = False
 
 
-class QAConfig(BaseModel):
+class QAConfig(StrictConfigModel):
     fail_on_error: bool = True
     warn_on_empty_page: bool = True
-    replacement_character_threshold: int = 5
+    replacement_character_threshold: int = Field(default=5, ge=0)
+    minimum_page_order_confidence: float = Field(default=0.65, ge=0.0, le=1.0)
+    require_complete_provenance: bool = True
 
 
-class PipelineConfig(BaseModel):
+class PipelineConfig(StrictConfigModel):
     profile: str = "standard"
     render_pages: bool = True
-    render_dpi: int = 200
+    render_dpi: int = Field(default=200, ge=72, le=600)
     extract_embedded_images: bool = True
     write_raw_pages: bool = True
     write_page_markdown: bool = True
     write_blocks: bool = True
-    chunk_max_chars: int = 4500
+    chunk_max_chars: int = Field(default=4500, ge=256, le=100_000)
     record_absolute_paths: bool = False
     ocr: OCRConfig = Field(default_factory=OCRConfig)
     docling: DoclingConfig = Field(default_factory=DoclingConfig)
@@ -112,18 +135,43 @@ BlockRole: TypeAlias = Literal[
     "caption",
     "table_text",
     "figure_text",
+    "raster_text",
+    "equation",
     "footnote",
     "header",
     "footer",
     "page_number",
     "sidebar",
     "stamp",
+    "advertisement",
     "unknown",
 ]
 
 SemanticOrderSource: TypeAlias = Literal[
     "docling", "geometric_fallback", "native_single_column", "ocr_region"
 ]
+
+QualityScope: TypeAlias = Literal["document", "page", "chunk"]
+QualityDimension: TypeAlias = Literal[
+    "structural", "completeness", "semantic", "citation", "privacy"
+]
+
+
+class QualityState(BaseModel):
+    structurally_valid: bool
+    extraction_complete: bool
+    semantic_order_reliable: bool
+    citation_ready: bool
+
+
+class ScopedQualityAssessment(QualityState):
+    assessment_id: str
+    scope: QualityScope
+    page_number: int | None = None
+    chunk_id: str | None = None
+    issue_ids: list[str] = Field(default_factory=list)
+    issue_codes: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
 
 
 class TextBlock(BaseModel):
@@ -164,13 +212,17 @@ class PageRecord(BaseModel):
     normalized_text: str
     semantic_text: str = ""
     semantic_order_source: SemanticOrderSource | None = None
+    semantic_order_sources: list[SemanticOrderSource] = Field(default_factory=list)
     semantic_order_confidence: float | None = None
     semantic_block_ids: list[str] = Field(default_factory=list)
+    semantic_mapping_ids: list[str] = Field(default_factory=list)
+    order_diagnostic_ids: list[str] = Field(default_factory=list)
     excluded_furniture_block_ids: list[str] = Field(default_factory=list)
     character_count: int
     blocks: list[TextBlock] = Field(default_factory=list)
     embedded_image_ids: list[str] = Field(default_factory=list)
     page_image_path: str | None = None
+    quality: ScopedQualityAssessment | None = None
 
 
 class EmbeddedImageRecord(BaseModel):
@@ -198,9 +250,11 @@ class ChunkRecord(BaseModel):
     ocr_region_ids: list[str] = Field(default_factory=list)
     semantic_order_sources: list[SemanticOrderSource] = Field(default_factory=list)
     semantic_order_confidence: float | None = None
+    paragraph_ids: list[str] = Field(default_factory=list)
     text: str
     character_count: int
     source_char_ranges: list[dict[str, int | str]] = Field(default_factory=list)
+    quality: ScopedQualityAssessment | None = None
 
 
 class PDFInspection(BaseModel):
@@ -215,32 +269,65 @@ class PDFInspection(BaseModel):
 
 
 class QAIssue(BaseModel):
+    issue_id: str = ""
     severity: Literal["warning", "error"]
     code: str
     message: str
+    dimension: QualityDimension = "semantic"
+    scope: QualityScope | None = None
     page_number: int | None = None
+    chunk_id: str | None = None
     related_ids: list[str] = Field(default_factory=list)
     evidence: dict[str, Any] = Field(default_factory=dict)
     suggested_remediation: str | None = None
     context: dict[str, Any] = Field(default_factory=dict)
 
+    @model_validator(mode="after")
+    def populate_identity_and_scope(self) -> Self:
+        if self.scope is None:
+            self.scope = "chunk" if self.chunk_id else "page" if self.page_number else "document"
+        if not self.issue_id:
+            seed = "|".join(
+                [
+                    self.code,
+                    str(self.page_number or ""),
+                    self.chunk_id or "",
+                    *sorted(self.related_ids),
+                    self.message,
+                ]
+            )
+            self.issue_id = f"QA-{hashlib.sha256(seed.encode('utf-8')).hexdigest()[:16]}"
+        return self
 
-class QualitySummary(BaseModel):
-    structurally_valid: bool
-    extraction_complete: bool
-    semantic_order_reliable: bool
-    citation_ready: bool
+
+class QualitySummary(QualityState):
+    issue_ids: list[str] = Field(default_factory=list)
+    issue_codes: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
 
 
 class DoclingCoverage(BaseModel):
+    schema_version: Literal["3.0"] = "3.0"
+    physical_page_count: int = 0
     requested_pages: list[int] = Field(default_factory=list)
     requested_range: list[int] = Field(default_factory=list)
+    requested_page_count: int = 0
     pages_seen: list[int] = Field(default_factory=list)
     missing_pages: list[int] = Field(default_factory=list)
+    unexpected_pages: list[int] = Field(default_factory=list)
     coverage_ratio: float = 0.0
+    page_coverage_complete: bool = False
     complete: bool = False
+    provenance_item_count: int = 0
+    conversion_status: str = "unknown"
     version: str | None = None
     configuration: dict[str, Any] = Field(default_factory=dict)
+    batch_results: list[dict[str, Any]] = Field(default_factory=list)
+    reliable_pages: list[int] = Field(default_factory=list)
+    unreliable_pages: list[int] = Field(default_factory=list)
+    cache_key: str | None = None
+    cache_hit: bool = False
+    error: str | None = None
 
 
 class SemanticBlockRecord(BaseModel):
@@ -256,11 +343,23 @@ class SemanticBlockRecord(BaseModel):
     evidence_block_ids: list[str] = Field(default_factory=list)
     evidence_bboxes: list[BoundingBox] = Field(default_factory=list)
     docling_element_ids: list[str] = Field(default_factory=list)
+    semantic_mapping_ids: list[str] = Field(default_factory=list)
     ocr_region_ids: list[str] = Field(default_factory=list)
+    canonical_figure_ids: list[str] = Field(default_factory=list)
+    canonical_table_ids: list[str] = Field(default_factory=list)
     excluded_from_chunks: bool = False
     paragraph_id: str | None = None
     continues_from_previous_page: bool = False
     continues_to_next_page: bool = False
+    continuation_confidence: float | None = None
+    continuation_source: str | None = None
+    continuation_signals: list[str] = Field(default_factory=list)
+
+
+class OCRWordRecord(BaseModel):
+    text: str
+    confidence: float | None = None
+    bbox: BoundingBox
 
 
 class OCRRegionRecord(BaseModel):
@@ -281,8 +380,110 @@ class OCRRegionRecord(BaseModel):
     languages: list[str] = Field(default_factory=list)
     confidence: float | None = None
     parameters: dict[str, Any] = Field(default_factory=dict)
+    words: list[OCRWordRecord] = Field(default_factory=list)
     image_path: str | None = None
     low_confidence: bool = False
+    cache_key: str | None = None
+    cache_hit: bool = False
+    source_image_sha256: str | None = None
+    preprocessing: dict[str, Any] = Field(default_factory=dict)
+
+
+class SemanticMappingRecord(BaseModel):
+    mapping_id: str
+    page_number: int
+    relation: Literal[
+        "one_to_one",
+        "one_to_many",
+        "many_to_one",
+        "unresolved_native",
+        "unresolved_docling",
+    ]
+    status: Literal["matched", "unresolved", "rejected"]
+    evidence_block_ids: list[str] = Field(default_factory=list)
+    docling_element_ids: list[str] = Field(default_factory=list)
+    text_score: float = 0.0
+    bbox_score: float = 0.0
+    role_score: float = 0.0
+    sequence_score: float = 0.0
+    total_score: float = 0.0
+    confidence: float = 0.0
+    reason: str | None = None
+
+
+class OrderDiagnosticRecord(BaseModel):
+    diagnostic_id: str
+    page_number: int
+    code: str
+    region_id: str | None = None
+    column_id: str | None = None
+    from_semantic_block_id: str | None = None
+    to_semantic_block_id: str | None = None
+    observed_transition: str | None = None
+    expected_transition: str | None = None
+    related_mapping_ids: list[str] = Field(default_factory=list)
+    confidence: float = 0.0
+    reason: str
+
+
+class ParagraphSegmentRecord(BaseModel):
+    page_number: int
+    semantic_block_id: str
+    evidence_block_ids: list[str] = Field(default_factory=list)
+    bboxes: list[BoundingBox] = Field(default_factory=list)
+    text: str
+    source_char_start: int = 0
+    source_char_end: int = 0
+
+
+class ParagraphAssemblyRecord(BaseModel):
+    paragraph_id: str
+    page_numbers: list[int]
+    segments: list[ParagraphSegmentRecord]
+    text: str
+    confidence: float
+    source: str = "deterministic_cross_page"
+    signals: list[str] = Field(default_factory=list)
+    transformations: list[str] = Field(default_factory=list)
+
+
+class NoteRecord(BaseModel):
+    note_id: str
+    note_class: Literal[
+        "affiliation",
+        "author_note",
+        "correspondence",
+        "equal_contribution",
+        "scholarly_footnote",
+        "endnote",
+        "unknown",
+    ]
+    text: str
+    marker: str | None = None
+    page_number: int | None = None
+    bbox: BoundingBox | None = None
+    anchor_semantic_block_id: str | None = None
+    evidence_block_ids: list[str] = Field(default_factory=list)
+    grobid_element_ids: list[str] = Field(default_factory=list)
+    source: Literal["grobid", "native", "reconciled"] = "reconciled"
+    confidence: float = 0.0
+    unresolved_reason: str | None = None
+
+
+class VectorVisualRecord(BaseModel):
+    vector_visual_id: str
+    page_number: int
+    bbox: BoundingBox
+    drawing_indices: list[int] = Field(default_factory=list)
+    drawing_count: int = 0
+    primitive_count: int
+    page_area_ratio: float
+    text_line_overlap_count: int = 0
+    rotated_text_overlap_count: int = 0
+    rotated_text_overlap_ratio: float = 0.0
+    confidence: float = 0.0
+    risk_flags: list[str] = Field(default_factory=list)
+    source: Literal["pymupdf_vector_drawings"] = "pymupdf_vector_drawings"
 
 
 class CanonicalFigureRecord(BaseModel):
@@ -293,6 +494,8 @@ class CanonicalFigureRecord(BaseModel):
     asset_ids: list[str] = Field(default_factory=list)
     source_extractors: list[str] = Field(default_factory=list)
     bboxes: list[BoundingBox] = Field(default_factory=list)
+    panel_count: int = 1
+    is_multi_panel: bool = False
     confidence: float = 0.0
     warnings: list[str] = Field(default_factory=list)
 
@@ -323,10 +526,25 @@ class ToolStatus(BaseModel):
     detail: str | None = None
 
 
+class ArtifactRecord(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    path: str
+    media_type: str
+    schema_ref: str | None = Field(default=None, alias="schema", serialization_alias="schema")
+    record_count: int | None = None
+    sha256: str
+
+
+class ArtifactRegistry(BaseModel):
+    schema_version: Literal["3.0"] = "3.0"
+    artifacts: list[ArtifactRecord]
+
+
 class ProcessingManifest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
-    schema_version: str = "2.0"
+    schema_version: Literal["3.0"] = "3.0"
     pipeline_name: str = "legiverted"
     pipeline_version: str
     document_id: str
@@ -348,20 +566,32 @@ class ProcessingManifest(BaseModel):
     chunk_count: int
     figure_count: int
     visual_asset_count: int = 0
+    vector_visual_count: int = 0
     canonical_figure_count: int = 0
     canonical_table_count: int = 0
+    semantic_mapping_count: int = 0
+    order_diagnostic_count: int = 0
+    paragraph_assembly_count: int = 0
+    note_count: int = 0
+    quality_assessment_count: int = 0
     qa_error_count: int
     qa_warning_count: int
     primary_corpus: str
     exact_corpus: str
     semantic_corpus: str
+    semantic_mappings: str = "structured/semantic_mappings.jsonl"
+    order_diagnostics: str = "structured/order_diagnostics.jsonl"
+    paragraph_assemblies: str = "structured/paragraph_assemblies.jsonl"
+    notes: str = "structured/notes.jsonl"
+    quality_assessments: str = "qa/quality_assessments.jsonl"
+    artifact_registry: str = "artifact_registry.json"
     source_pdf: str
     docling_coverage: DoclingCoverage | None = None
     quality: QualitySummary
 
 
 class ProcessResult(BaseModel):
-    schema_version: Literal["2.0"] = "2.0"
+    schema_version: Literal["3.0"] = "3.0"
     ok: bool
     document_id: str | None = None
     output_dir: str | None = None

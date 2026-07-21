@@ -1,0 +1,133 @@
+{
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/scoped-quality.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "page"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "page_number": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "chunk"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "chunk_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "assessment_id": {
+      "title": "Assessment Id",
+      "type": "string"
+    },
+    "chunk_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Chunk Id"
+    },
+    "citation_ready": {
+      "title": "Citation Ready",
+      "type": "boolean"
+    },
+    "extraction_complete": {
+      "title": "Extraction Complete",
+      "type": "boolean"
+    },
+    "issue_codes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Issue Codes",
+      "type": "array"
+    },
+    "issue_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Issue Ids",
+      "type": "array"
+    },
+    "page_number": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "minimum": 1,
+      "title": "Page Number"
+    },
+    "reasons": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+    },
+    "scope": {
+      "enum": [
+        "document",
+        "page",
+        "chunk"
+      ],
+      "title": "Scope",
+      "type": "string"
+    },
+    "semantic_order_reliable": {
+      "title": "Semantic Order Reliable",
+      "type": "boolean"
+    },
+    "structurally_valid": {
+      "title": "Structurally Valid",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "structurally_valid",
+    "extraction_complete",
+    "semantic_order_reliable",
+    "citation_ready",
+    "assessment_id",
+    "scope",
+    "page_number",
+    "chunk_id",
+    "issue_ids",
+    "issue_codes",
+    "reasons"
+  ],
+  "title": "ScopedQualityAssessment",
+  "type": "object"
+}

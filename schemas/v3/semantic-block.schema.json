@@ -1,0 +1,270 @@
+{
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/semantic-block.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "properties": {
+        "evidence_block_ids": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "ocr_region_ids": {
+          "minItems": 1
+        }
+      }
+    }
+  ],
+  "properties": {
+    "canonical_figure_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Canonical Figure Ids",
+      "type": "array"
+    },
+    "canonical_table_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Canonical Table Ids",
+      "type": "array"
+    },
+    "continuation_confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Continuation Confidence"
+    },
+    "continuation_signals": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Continuation Signals",
+      "type": "array"
+    },
+    "continuation_source": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Continuation Source"
+    },
+    "continues_from_previous_page": {
+      "default": false,
+      "title": "Continues From Previous Page",
+      "type": "boolean"
+    },
+    "continues_to_next_page": {
+      "default": false,
+      "title": "Continues To Next Page",
+      "type": "boolean"
+    },
+    "docling_element_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Docling Element Ids",
+      "type": "array"
+    },
+    "evidence_bboxes": {
+      "items": {
+        "$ref": "#/$defs/BoundingBox"
+      },
+      "title": "Evidence Bboxes",
+      "type": "array"
+    },
+    "evidence_block_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence Block Ids",
+      "type": "array"
+    },
+    "excluded_from_chunks": {
+      "default": false,
+      "title": "Excluded From Chunks",
+      "type": "boolean"
+    },
+    "ocr_region_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Ocr Region Ids",
+      "type": "array"
+    },
+    "page_number": {
+      "minimum": 1,
+      "title": "Page Number",
+      "type": "integer"
+    },
+    "paragraph_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Paragraph Id"
+    },
+    "physical_order_index": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "minimum": 0,
+      "title": "Physical Order Index"
+    },
+    "role": {
+      "default": "unknown",
+      "enum": [
+        "title",
+        "author",
+        "byline",
+        "affiliation",
+        "abstract",
+        "heading",
+        "body",
+        "list",
+        "caption",
+        "table_text",
+        "figure_text",
+        "raster_text",
+        "equation",
+        "footnote",
+        "header",
+        "footer",
+        "page_number",
+        "sidebar",
+        "stamp",
+        "advertisement",
+        "unknown"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "role_confidence": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Role Confidence",
+      "type": "number"
+    },
+    "semantic_block_id": {
+      "title": "Semantic Block Id",
+      "type": "string"
+    },
+    "semantic_mapping_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Semantic Mapping Ids",
+      "type": "array"
+    },
+    "semantic_order_confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Semantic Order Confidence",
+      "type": "number"
+    },
+    "semantic_order_index": {
+      "minimum": 0,
+      "title": "Semantic Order Index",
+      "type": "integer"
+    },
+    "semantic_order_source": {
+      "enum": [
+        "docling",
+        "geometric_fallback",
+        "native_single_column",
+        "ocr_region"
+      ],
+      "title": "Semantic Order Source",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "semantic_block_id",
+    "page_number",
+    "semantic_order_index",
+    "semantic_order_source",
+    "semantic_order_confidence",
+    "physical_order_index",
+    "role",
+    "role_confidence",
+    "text",
+    "evidence_block_ids",
+    "evidence_bboxes",
+    "docling_element_ids",
+    "semantic_mapping_ids",
+    "ocr_region_ids",
+    "canonical_figure_ids",
+    "canonical_table_ids",
+    "excluded_from_chunks",
+    "paragraph_id",
+    "continues_from_previous_page",
+    "continues_to_next_page",
+    "continuation_confidence",
+    "continuation_source",
+    "continuation_signals"
+  ],
+  "title": "SemanticBlockRecord",
+  "type": "object"
+}

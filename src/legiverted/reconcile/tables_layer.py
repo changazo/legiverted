@@ -40,11 +40,15 @@ def _caption_for_table(
     page_height: float,
 ) -> tuple[str | None, str | None, tuple[float, float, float, float] | None]:
     texts = document.get("texts", [])
-    by_ref = {
-        str(item.get("self_ref")): item
-        for item in texts
-        if isinstance(item, Mapping) and item.get("self_ref")
-    } if isinstance(texts, Sequence) else {}
+    by_ref = (
+        {
+            str(item.get("self_ref")): item
+            for item in texts
+            if isinstance(item, Mapping) and item.get("self_ref")
+        }
+        if isinstance(texts, Sequence)
+        else {}
+    )
     captions = raw_table.get("captions", [])
     if not isinstance(captions, Sequence) or isinstance(captions, (str, bytes)):
         return None, None, None
@@ -92,15 +96,11 @@ def _top_left_bbox(
     if "BOTTOM" in origin:
         converted_top = page_height - bottom
         converted_bottom = page_height - top
-        top, bottom = min(converted_top, converted_bottom), max(
-            converted_top, converted_bottom
-        )
+        top, bottom = min(converted_top, converted_bottom), max(converted_top, converted_bottom)
     return left, top, right, bottom
 
 
-def _intersection_ratio(
-    left: tuple[float, float, float, float], right: BoundingBox
-) -> float:
+def _intersection_ratio(left: tuple[float, float, float, float], right: BoundingBox) -> float:
     width = max(0.0, min(left[2], right.x1) - max(left[0], right.x0))
     height = max(0.0, min(left[3], right.y1) - max(left[1], right.y0))
     intersection = width * height
@@ -168,9 +168,7 @@ def build_table_layer(
         return TableLayerResult((), (), (), {})
     page_heights = {page.page_number: page.height for page in pages}
     assets_by_ref = {
-        str(asset.get("self_ref")): asset
-        for asset in docling_table_assets
-        if asset.get("self_ref")
+        str(asset.get("self_ref")): asset for asset in docling_table_assets if asset.get("self_ref")
     }
     canonical: list[CanonicalTable] = []
     structured_rows: list[dict[str, Any]] = []

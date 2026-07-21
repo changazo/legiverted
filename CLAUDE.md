@@ -2,16 +2,19 @@
 
 Read and follow [AGENTS.md](AGENTS.md). In particular:
 
-- invoke the non-interactive CLI with explicit paths and `--json`;
-- PDFs may live outside this repository;
-- Legiverted must remain local and deterministic: do not add an LLM, hosted API, cloud inference, or API-key path;
-- preserve the three-layer boundary between immutable native evidence, reconciled semantics, and retrieval outputs;
-- never modify or replace `source/original.pdf`, native/raw text, physical page boundaries, hashes, or bounding boxes;
+- invoke the non-interactive CLI with explicit paths and `--json`; PDFs may live outside this repository;
+- keep Legiverted local and deterministic: never add an LLM, hosted/generative API, cloud OCR/inference, or API-key path;
+- preserve the schema-3 three-layer boundary between immutable native evidence, reconciled semantics, and retrieval outputs;
+- never modify or replace the original PDF, native/raw text, physical page boundaries/order, hashes, spans, or bounding boxes;
 - search semantic page-safe chunks, but verify quotations in the native exact corpus, page render, or original PDF;
-- inspect Docling page coverage and all four quality booleans; schema-2 `ok` mirrors `citation_ready`, while the exit code reports command completion;
-- keep repeated furniture in evidence while excluding it from semantic chunks;
-- keep region OCR separate from native text and linked to its source region;
-- distinguish raw visual assets from canonical scholarly figures and structured tables;
+- inspect Docling requested/seen and reliable/unreliable pages, semantic mappings, order diagnostics, OCR risks, and document/page/chunk quality;
+- remember that `ok` mirrors document `citation_ready`; exit code 0 can still describe degraded, non-certified artifacts;
+- keep repeated furniture in evidence while excluding it from semantic chunks by default;
+- keep local region OCR separate from native text and preserve preprocessing, cache, confidence, and word-box provenance;
+- distinguish embedded/raw assets, vector-visual regions, canonical scholarly figures, and structured tables;
+- treat cross-page paragraph assemblies as comprehension aids and cite their page-safe evidence segments;
+- use typed `structured/notes.jsonl`; treat `footnotes.jsonl` as a compatibility subset;
+- use `artifact_registry.json` for portable discovery/integrity and `inspect-page`/`qa` for read-only diagnostics;
 - leave absolute-path persistence disabled unless explicitly requested;
 - do not use `--overwrite` without a clear, authorized reason;
-- never commit copyrighted manual-regression PDFs or their generated outputs.
+- never commit any of the seven local non-redistributable regression PDFs or their full generated outputs.

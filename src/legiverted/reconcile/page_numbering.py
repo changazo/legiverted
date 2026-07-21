@@ -164,15 +164,11 @@ def detect_page_number_candidates(
                 token_bbox = _token_bbox(token_source, token_start, token_end)
                 center_x = (token_bbox.x0 + token_bbox.x1) / 2
                 horizontal_bonus = (
-                    0.08
-                    if center_x < page_width * 0.25 or center_x > page_width * 0.75
-                    else 0.03
+                    0.08 if center_x < page_width * 0.25 or center_x > page_width * 0.75 else 0.03
                 )
                 short_bonus = 0.04 if len(value) <= 5 else 0.01
                 edge_bonus = max(0.0, 0.25 - edge_distance)
-                context_adjustment = _context_adjustment(
-                    token_source.text, token_start, token_end
-                )
+                context_adjustment = _context_adjustment(token_source.text, token_start, token_end)
                 candidates.append(
                     PageNumberCandidate(
                         value=value,
@@ -211,6 +207,7 @@ def _roman_to_int(value: str) -> int | None:
         total += -current if current < previous else current
         previous = max(previous, current)
     return total
+
 
 def numeric_value(value: str) -> int | None:
     if value.isdigit():

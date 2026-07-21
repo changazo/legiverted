@@ -1,0 +1,242 @@
+{
+  "$defs": {
+    "issue": {
+      "additionalProperties": false,
+      "properties": {
+        "chunk_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "context": {
+          "type": "object"
+        },
+        "dimension": {
+          "enum": [
+            "structural",
+            "completeness",
+            "semantic",
+            "citation",
+            "privacy"
+          ],
+          "type": "string"
+        },
+        "evidence": {
+          "type": "object"
+        },
+        "issue_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "page_number": {
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "related_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "scope": {
+          "enum": [
+            "document",
+            "page",
+            "chunk"
+          ],
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "warning",
+            "error"
+          ],
+          "type": "string"
+        },
+        "suggested_remediation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "issue_id",
+        "severity",
+        "code",
+        "message",
+        "dimension",
+        "scope",
+        "page_number",
+        "chunk_id",
+        "related_ids",
+        "evidence",
+        "suggested_remediation",
+        "context"
+      ],
+      "type": "object"
+    },
+    "quality": {
+      "additionalProperties": false,
+      "properties": {
+        "citation_ready": {
+          "type": "boolean"
+        },
+        "extraction_complete": {
+          "type": "boolean"
+        },
+        "issue_codes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "issue_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "semantic_order_reliable": {
+          "type": "boolean"
+        },
+        "structurally_valid": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "structurally_valid",
+        "extraction_complete",
+        "semantic_order_reliable",
+        "citation_ready",
+        "issue_ids",
+        "issue_codes",
+        "reasons"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/qa-report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "citation_ready": {
+          "const": true
+        },
+        "ok": {
+          "const": true
+        }
+      }
+    },
+    {
+      "properties": {
+        "citation_ready": {
+          "const": false
+        },
+        "ok": {
+          "const": false
+        }
+      }
+    }
+  ],
+  "properties": {
+    "citation_ready": {
+      "type": "boolean"
+    },
+    "error_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "extraction_complete": {
+      "type": "boolean"
+    },
+    "issue_codes": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "issue_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "issues": {
+      "items": {
+        "$ref": "#/$defs/issue"
+      },
+      "type": "array"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "quality_assessments": {
+      "items": {
+        "$ref": "scoped-quality.schema.json"
+      },
+      "type": "array"
+    },
+    "reasons": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "3.0"
+    },
+    "semantic_order_reliable": {
+      "type": "boolean"
+    },
+    "structurally_valid": {
+      "type": "boolean"
+    },
+    "warning_count": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "ok",
+    "structurally_valid",
+    "extraction_complete",
+    "semantic_order_reliable",
+    "citation_ready",
+    "issue_ids",
+    "issue_codes",
+    "reasons",
+    "error_count",
+    "warning_count",
+    "issues",
+    "quality_assessments"
+  ],
+  "title": "Legiverted content-quality report v3",
+  "type": "object"
+}

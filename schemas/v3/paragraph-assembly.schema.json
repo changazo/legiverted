@@ -1,0 +1,145 @@
+{
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "ParagraphSegmentRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "bboxes": {
+          "items": {
+            "$ref": "#/$defs/BoundingBox"
+          },
+          "title": "Bboxes",
+          "type": "array"
+        },
+        "evidence_block_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Block Ids",
+          "type": "array"
+        },
+        "page_number": {
+          "title": "Page Number",
+          "type": "integer"
+        },
+        "semantic_block_id": {
+          "title": "Semantic Block Id",
+          "type": "string"
+        },
+        "source_char_end": {
+          "default": 0,
+          "title": "Source Char End",
+          "type": "integer"
+        },
+        "source_char_start": {
+          "default": 0,
+          "title": "Source Char Start",
+          "type": "integer"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "page_number",
+        "semantic_block_id",
+        "text"
+      ],
+      "title": "ParagraphSegmentRecord",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/paragraph-assembly.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "page_numbers": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Page Numbers",
+      "type": "array"
+    },
+    "paragraph_id": {
+      "title": "Paragraph Id",
+      "type": "string"
+    },
+    "segments": {
+      "items": {
+        "$ref": "#/$defs/ParagraphSegmentRecord"
+      },
+      "title": "Segments",
+      "type": "array"
+    },
+    "signals": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Signals",
+      "type": "array"
+    },
+    "source": {
+      "default": "deterministic_cross_page",
+      "title": "Source",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "transformations": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Transformations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "paragraph_id",
+    "page_numbers",
+    "segments",
+    "text",
+    "confidence",
+    "source",
+    "signals",
+    "transformations"
+  ],
+  "title": "ParagraphAssemblyRecord",
+  "type": "object"
+}

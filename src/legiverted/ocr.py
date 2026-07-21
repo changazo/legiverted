@@ -21,7 +21,10 @@ def should_run_ocr(character_counts: list[int], config: OCRConfig) -> tuple[bool
     low_text_pages = sum(count < config.min_chars_per_page for count in character_counts)
     ratio = low_text_pages / len(character_counts)
     if ratio > config.max_low_text_page_ratio:
-        return True, f"{ratio:.1%} of pages contain fewer than {config.min_chars_per_page} characters"
+        return (
+            True,
+            f"{ratio:.1%} of pages contain fewer than {config.min_chars_per_page} characters",
+        )
     return False, f"native text layer is sufficient ({ratio:.1%} low-text pages)"
 
 

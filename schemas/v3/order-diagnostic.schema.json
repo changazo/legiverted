@@ -1,0 +1,126 @@
+{
+  "$id": "https://github.com/changazo/legiverted/raw/main/schemas/v3/order-diagnostic.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "title": "Code",
+      "type": "string"
+    },
+    "column_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Column Id"
+    },
+    "confidence": {
+      "default": 0.0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "diagnostic_id": {
+      "title": "Diagnostic Id",
+      "type": "string"
+    },
+    "expected_transition": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expected Transition"
+    },
+    "from_semantic_block_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "From Semantic Block Id"
+    },
+    "observed_transition": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Observed Transition"
+    },
+    "page_number": {
+      "minimum": 1,
+      "title": "Page Number",
+      "type": "integer"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    },
+    "region_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Region Id"
+    },
+    "related_mapping_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Related Mapping Ids",
+      "type": "array"
+    },
+    "to_semantic_block_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "To Semantic Block Id"
+    }
+  },
+  "required": [
+    "diagnostic_id",
+    "page_number",
+    "code",
+    "region_id",
+    "column_id",
+    "from_semantic_block_id",
+    "to_semantic_block_id",
+    "observed_transition",
+    "expected_transition",
+    "related_mapping_ids",
+    "confidence",
+    "reason"
+  ],
+  "title": "OrderDiagnosticRecord",
+  "type": "object"
+}

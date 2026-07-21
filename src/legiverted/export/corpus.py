@@ -8,9 +8,7 @@ from legiverted.models import PageRecord, SemanticBlockRecord
 def page_start_marker(document_id: str, page: PageRecord) -> str:
     printed = page.printed_page_label.value if page.printed_page_label else "null"
     pdf_label = page.pdf_page_label if page.pdf_page_label is not None else "null"
-    confidence = (
-        f"{page.printed_page_label.confidence:.3f}" if page.printed_page_label else "null"
-    )
+    confidence = f"{page.printed_page_label.confidence:.3f}" if page.printed_page_label else "null"
     return (
         "<<<PDF_PAGE_START\n"
         f"document_id={document_id}\n"
@@ -42,12 +40,11 @@ def render_page(
     markdown: bool = False,
     semantic_blocks: list[SemanticBlockRecord] | None = None,
     table_anchors: list[str] | None = None,
+    figure_anchors: list[str] | None = None,
 ) -> str:
     parts = [page_start_marker(document_id, page), ""]
     if semantic_blocks is not None:
-        for semantic_block in sorted(
-            semantic_blocks, key=lambda item: item.semantic_order_index
-        ):
+        for semantic_block in sorted(semantic_blocks, key=lambda item: item.semantic_order_index):
             if semantic_block.excluded_from_chunks or not semantic_block.text.strip():
                 continue
             provenance = (
@@ -59,9 +56,7 @@ def render_page(
                 f"role={semantic_block.role}"
             )
             if markdown:
-                parts.append(
-                    f"<!-- {semantic_block.semantic_block_id} {provenance} -->"
-                )
+                parts.append(f"<!-- {semantic_block.semantic_block_id} {provenance} -->")
             else:
                 parts.append(f"[{semantic_block.semantic_block_id} {provenance}]")
             parts.append(semantic_block.text.strip())
@@ -69,12 +64,17 @@ def render_page(
         for anchor in table_anchors or []:
             parts.append(anchor)
             parts.append("")
+        for anchor in figure_anchors or []:
+            parts.append(anchor)
+            parts.append("")
     else:
         for native_block in sorted(
             page.blocks,
-            key=lambda item: item.physical_order_index
-            if item.physical_order_index is not None
-            else item.block_index,
+            key=lambda item: (
+                item.physical_order_index
+                if item.physical_order_index is not None
+                else item.block_index
+            ),
         ):
             if native_block.block_type != "text" or not native_block.text.strip():
                 continue
@@ -108,6 +108,7 @@ def write_corpora(
     *,
     semantic_blocks: list[SemanticBlockRecord],
     table_anchors_by_page: dict[int, list[str]] | None = None,
+    figure_anchors_by_page: dict[int, list[str]] | None = None,
     write_page_markdown: bool,
     write_raw_pages: bool,
 ) -> tuple[Path, Path, Path]:
@@ -122,6 +123,7 @@ def write_corpora(
     for block in semantic_blocks:
         semantic_by_page.setdefault(block.page_number, []).append(block)
     table_anchors_by_page = table_anchors_by_page or {}
+    figure_anchors_by_page = figure_anchors_by_page or {}
 
     exact_text_sections = [render_page(document_id, page, markdown=False) for page in pages]
     exact_markdown_sections = [render_page(document_id, page, markdown=True) for page in pages]
@@ -132,6 +134,7 @@ def write_corpora(
             markdown=False,
             semantic_blocks=semantic_by_page.get(page.page_number, []),
             table_anchors=table_anchors_by_page.get(page.page_number, []),
+            figure_anchors=figure_anchors_by_page.get(page.page_number, []),
         )
         for page in pages
     ]
@@ -142,15 +145,20 @@ def write_corpora(
             markdown=True,
             semantic_blocks=semantic_by_page.get(page.page_number, []),
             table_anchors=table_anchors_by_page.get(page.page_number, []),
+            figure_anchors=figure_anchors_by_page.get(page.page_number, []),
         )
         for page in pages
     ]
     text_path.write_text("\n\n".join(text_sections), encoding="utf-8", newline="\n")
     markdown_path.write_text("\n\n".join(markdown_sections), encoding="utf-8", newline="\n")
     semantic_text_path.write_text("\n\n".join(text_sections), encoding="utf-8", newline="\n")
-    semantic_markdown_path.write_text("\n\n".join(markdown_sections), encoding="utf-8", newline="\n")
+    semantic_markdown_path.write_text(
+        "\n\n".join(markdown_sections), encoding="utf-8", newline="\n"
+    )
     exact_text_path.write_text("\n\n".join(exact_text_sections), encoding="utf-8", newline="\n")
-    exact_markdown_path.write_text("\n\n".join(exact_markdown_sections), encoding="utf-8", newline="\n")
+    exact_markdown_path.write_text(
+        "\n\n".join(exact_markdown_sections), encoding="utf-8", newline="\n"
+    )
 
     for page in pages:
         if write_page_markdown:
@@ -161,6 +169,7 @@ def write_corpora(
                     markdown=True,
                     semantic_blocks=semantic_by_page.get(page.page_number, []),
                     table_anchors=table_anchors_by_page.get(page.page_number, []),
+                    figure_anchors=figure_anchors_by_page.get(page.page_number, []),
                 ),
                 encoding="utf-8",
                 newline="\n",
@@ -172,6 +181,7 @@ def write_corpora(
                     markdown=True,
                     semantic_blocks=semantic_by_page.get(page.page_number, []),
                     table_anchors=table_anchors_by_page.get(page.page_number, []),
+                    figure_anchors=figure_anchors_by_page.get(page.page_number, []),
                 ),
                 encoding="utf-8",
                 newline="\n",

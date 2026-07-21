@@ -119,17 +119,17 @@ def test_complete_reliable_docling_order_takes_precedence_and_records_mapping() 
     ]
     hints = [
         DoclingOrderElement(
-            element_id="#/texts/second",
+            element_id="#/texts/first",
             page_number=1,
-            order_index=1,
+            order_index=0,
             text="Native first",
             bbox=BoundingBox(x0=50, y0=100, x1=280, y1=140),
             role="body",
         ),
         DoclingOrderElement(
-            element_id="#/texts/first",
+            element_id="#/texts/second",
             page_number=1,
-            order_index=0,
+            order_index=1,
             text="Native second",
             bbox=BoundingBox(x0=330, y0=100, x1=560, y1=140),
             role="body",
@@ -145,11 +145,139 @@ def test_complete_reliable_docling_order_takes_precedence_and_records_mapping() 
         docling_page_reliable=True,
     )
 
-    assert [item.text for item in result.blocks] == ["Native second", "Native first"]
+    assert [item.text for item in result.blocks] == ["Native first", "Native second"]
     assert {item.semantic_order_source for item in result.blocks} == {"docling"}
     assert result.blocks[0].docling_element_ids == ("#/texts/first",)
     assert result.metrics.docling_mapping_ratio == 1.0
+    assert result.metrics.docling_order_accepted
     assert not result.unresolved_evidence_block_ids
+
+
+def test_docling_order_that_reverses_columns_is_rejected() -> None:
+    blocks = [
+        block(1, "Left column", (50, 100, 280, 140)),
+        block(2, "Right column", (330, 100, 560, 140)),
+    ]
+    hints = [
+        DoclingOrderElement(
+            element_id="#/texts/right",
+            page_number=1,
+            order_index=0,
+            text="Right column",
+            bbox=blocks[1].bbox,
+        ),
+        DoclingOrderElement(
+            element_id="#/texts/left",
+            page_number=1,
+            order_index=1,
+            text="Left column",
+            bbox=blocks[0].bbox,
+        ),
+    ]
+
+    result = reconcile_page(
+        blocks,
+        600,
+        800,
+        docling_elements=hints,
+        docling_page_complete=True,
+        docling_page_reliable=True,
+    )
+
+    assert [item.text for item in result.blocks] == ["Left column", "Right column"]
+    assert {item.semantic_order_source for item in result.blocks} == {"geometric_fallback"}
+    assert not result.metrics.docling_order_accepted
+    assert not result.metrics.docling_candidate_forward_columns
+    assert result.metrics.docling_rejection_reason == "candidate_reverses_or_reenters_columns"
+
+
+def test_centered_first_page_furniture_does_not_hide_two_column_body() -> None:
+    blocks = [
+        block(1, "A centered scholarly title", (40, 40, 560, 75)),
+        block(2, "Researcher One  Researcher Two", (125, 95, 475, 120)),
+        block(3, "University One  Research Institute Two", (140, 130, 460, 165)),
+        block(4, "Abstract", (155, 205, 210, 230)),
+        # This is a continuation in the right column, but a faulty upstream
+        # reading order places it before the left-column abstract.
+        block(5, "right-column introduction continuation", (310, 215, 530, 310)),
+        block(6, "left-column abstract completed", (70, 240, 290, 510)),
+        block(7, "right-column introduction remainder", (310, 320, 530, 555)),
+        block(8, "1 Introduction", (70, 550, 170, 575)),
+        block(9, "left-column introduction begins", (70, 585, 290, 735)),
+        block(10, "1", (292, 765, 307, 780)),
+        block(11, "Proceedings footer line", (145, 790, 455, 805)),
+    ]
+    hints = [
+        DoclingOrderElement(
+            element_id=f"#/texts/{index}",
+            page_number=1,
+            order_index=index,
+            text=item.text,
+            bbox=item.bbox,
+        )
+        for index, item in enumerate(blocks)
+    ]
+
+    result = reconcile_page(
+        blocks,
+        600,
+        820,
+        docling_elements=hints,
+        docling_page_complete=True,
+    )
+
+    ordered_ids = [item.block_id for item in result.blocks]
+    assert result.metrics.detected_column_count == 2
+    assert not result.metrics.docling_order_accepted
+    assert result.metrics.docling_rejection_reason == "candidate_reverses_or_reenters_columns"
+    assert ordered_ids.index("P0001-B0006") < ordered_ids.index("P0001-B0005")
+    assert ordered_ids.index("P0001-B0009") < ordered_ids.index("P0001-B0005")
+
+
+def test_full_width_caption_reveals_columns_below_dense_visual_labels() -> None:
+    blocks = [
+        block(1, "visual label one", (155, 80, 205, 100)),
+        block(2, "visual label two", (205, 120, 255, 140)),
+        block(3, "visual label three", (255, 160, 305, 180)),
+        block(4, "visual label four", (305, 200, 355, 220)),
+        block(5, "visual label five", (355, 240, 405, 260)),
+        block(6, "visual label six", (405, 280, 455, 300)),
+        block(
+            7,
+            "Figure 1. A broad caption separates the visual from the article body.",
+            (40, 380, 560, 410),
+        ),
+        # Upstream order starts with the right column and then alternates.
+        block(8, "Right body one", (330, 440, 560, 510)),
+        block(9, "Left body one", (40, 440, 285, 510)),
+        block(10, "Right body two", (330, 530, 560, 600)),
+        block(11, "Left body two", (40, 530, 285, 600)),
+    ]
+    hints = [
+        DoclingOrderElement(
+            element_id=f"#/texts/{index}",
+            page_number=1,
+            order_index=index,
+            text=item.text,
+            bbox=item.bbox,
+        )
+        for index, item in enumerate(blocks)
+    ]
+
+    result = reconcile_page(
+        blocks,
+        600,
+        800,
+        docling_elements=hints,
+        docling_page_complete=True,
+    )
+
+    ordered_ids = [item.block_id for item in result.blocks]
+    assert result.metrics.detected_column_count == 2
+    assert not result.metrics.docling_order_accepted
+    assert result.metrics.docling_rejection_reason == "candidate_reverses_or_reenters_columns"
+    assert ordered_ids.index("P0001-B0009") < ordered_ids.index("P0001-B0008")
+    assert ordered_ids.index("P0001-B0011") < ordered_ids.index("P0001-B0008")
 
 
 def test_multiple_docling_paragraphs_map_to_one_native_evidence_block() -> None:
@@ -274,9 +402,7 @@ def test_repeated_furniture_is_retained_but_excluded_from_semantic_content() -> 
     }
     assert [item.text for item in semantic_blocks(first)] == ["Unique body text on page 1."]
     assert first.omitted_evidence_block_ids == ("P0001-B0001", "P0001-B0003")
-    assert furniture_contamination(first, ["P0001-B0001", "P0001-B0002"]) == (
-        "P0001-B0001",
-    )
+    assert furniture_contamination(first, ["P0001-B0001", "P0001-B0002"]) == ("P0001-B0001",)
     payload = first.blocks[0].to_dict()
     assert payload["physical_order_index"] == 0
     assert isinstance(payload["semantic_order_index"], int)
@@ -356,7 +482,7 @@ def test_journal_header_and_tacl_furniture_are_excluded() -> None:
     assert by_id["P0001-B0005"].role == "footer"
     assert [item.text for item in semantic_blocks(result)] == [
         "Synthetic Survey Article",
-        "Ordinary scholarly body."
+        "Ordinary scholarly body.",
     ]
 
 
@@ -398,6 +524,19 @@ def test_lowercase_prose_followed_by_year_is_not_an_affiliation() -> None:
     roles = classify_block_roles([prose], 600, 800)
 
     assert roles[prose.block_id] == "body"
+
+
+def test_algorithmic_label_is_not_misclassified_as_algorithm_caption() -> None:
+    label = block(
+        1,
+        "Algorithmic justice",
+        (220, 120, 285, 135),
+        font_size=7,
+    )
+
+    roles = classify_block_roles([label], 600, 800)
+
+    assert roles[label.block_id] != "caption"
 
 
 def test_laboratory_in_later_page_prose_is_not_an_affiliation() -> None:
@@ -459,7 +598,9 @@ def test_page_one_context_refines_roles_and_defers_bottom_notes() -> None:
         block(4, "Abstract", (50, 180, 280, 205), font_size=14),
         block(5, "The abstract is completed in this block.", (50, 215, 280, 285), font_size=10),
         block(6, "1. Evaluating Synthetic Systems", (50, 330, 280, 355), font_size=14),
-        block(7, "The introduction begins in the left column and", (50, 370, 280, 470), font_size=10),
+        block(
+            7, "The introduction begins in the left column and", (50, 370, 280, 470), font_size=10
+        ),
         block(8, "continues directly in the right column.", (330, 370, 560, 470), font_size=10),
         block(9, "1 A bottom scholarly note.", (50, 650, 280, 680), font_size=7),
         block(10, "PROCEEDINGS FOOTER", (50, 775, 550, 795), font_size=7),

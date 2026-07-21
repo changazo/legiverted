@@ -23,7 +23,13 @@ semantic:
   enabled: true
   prefer_docling: true
   exclude_furniture: true
-  minimum_reliable_confidence: 0.70
+  minimum_docling_mapping_ratio: 0.70
+  minimum_block_order_confidence: 0.70
+  minimum_page_order_confidence: 0.70
+  include_figure_text_in_chunks: false
+  include_raster_text_in_chunks: true
+  cross_page_assemblies: true
+  minimum_continuation_confidence: 0.72
 grobid:
   enabled: true
   required: false
@@ -36,4 +42,6 @@ normalization:
 qa:
   fail_on_error: true
   warn_on_empty_page: true
+  minimum_page_order_confidence: 0.70
+  require_complete_provenance: true
   replacement_character_threshold: 1

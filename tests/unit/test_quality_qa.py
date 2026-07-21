@@ -71,9 +71,7 @@ def test_quality_qa_reports_semantic_extraction_and_privacy_risks(tmp_path: Path
         ocr_attempted=False,
     )
     corpus = tmp_path / "semantic.txt"
-    corpus.write_text(
-        "<<<PDF_PAGE_START\n>>>\ntext\n<<<PDF_PAGE_END\n>>>", encoding="utf-8"
-    )
+    corpus.write_text("<<<PDF_PAGE_START\n>>>\ntext\n<<<PDF_PAGE_END\n>>>", encoding="utf-8")
     leaked = tmp_path / "manifest.json"
     leaked.write_text('{"source":"C:\\\\Users\\\\person\\\\secret.pdf"}', encoding="utf-8")
 
